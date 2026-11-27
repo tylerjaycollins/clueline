@@ -1,6 +1,7 @@
 # Clueline: notes for agents
 
-Personal project (GitHub `tylerjaycollins`, personal Vercel team via
+Personal project (GitHub `tylerjaycollins/clueline`, public). Pushing to `main` deploys to
+https://clue.tylercollins.me automatically. Manual CLI deploys use the personal Vercel team via
 `--token "$(cat ~/.config/vercel/personal-token)"`). Node lives at `/opt/homebrew/bin` and isn't on the
 default PATH: `export PATH=/opt/homebrew/bin:$PATH`.
 
