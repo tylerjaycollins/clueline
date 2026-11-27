@@ -10,7 +10,15 @@ One card is the trap: uncover it and you lose.
 npm install
 npm run dev      # http://localhost:3000, rooms kept in memory
 npm test         # game-rule tests (lib/game.test.ts)
+npm run e2e      # real browsers play full games on every device (local production build)
+npm run e2e:live # same, against https://clue.tylercollins.me and the real Redis
 ```
+
+The end-to-end suite (`e2e/game.spec.ts`) plays as five people at once (host, two joining by code,
+one by link, a TV screen) on iPhone, iPhone SE, iPad portrait/landscape, Android, desktop Chrome,
+desktop Safari and a 1080p TV. Each device run checks: no sideways scrolling, every card on screen and
+big enough to tap, no words cut off, no JavaScript errors. Screenshots of each screen are attached to
+the HTML report in `e2e-report/` (`npx playwright show-report e2e-report`).
 
 Without Redis env vars, rooms live in memory (fine for one dev server). On Vercel it needs the
 **Upstash Redis** Marketplace integration, which sets `KV_REST_API_URL` / `KV_REST_API_TOKEN`

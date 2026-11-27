@@ -21,7 +21,11 @@ async function device(browser: Browser, info: TestInfo): Promise<Page> {
     baseURL: u.baseURL ?? info.config.projects[0].use.baseURL,
   });
   const page = await ctx.newPage();
-  page.on("pageerror", (e) => pageErrors.push(`${page.url()}: ${e.message}`));
+  page.on("pageerror", (e) => {
+    // WebKit reports a Next.js link prefetch that was cut off by navigating away; harmless.
+    if (/_rsc=.*access control checks/.test(e.message)) return;
+    pageErrors.push(`${page.url()}: ${e.message}`);
+  });
   return page;
 }
 

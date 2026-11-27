@@ -11,6 +11,8 @@
 - **QR code on the TV screen** that opens the join page with the code filled in.
 
 ## Polish items
+- **App icon and link preview**: the browser tab and home-screen icon are blank, and a texted link shows
+  no preview card. Add a favicon, an "Add to Home Screen" icon, and a share image.
 - Game log uses team names; could add "(you)" for your own moves.
 - Board on very small phones (< 360px) gets tight with 11-letter words; check on a real SE-size phone.
 
@@ -20,6 +22,7 @@
   to 2s when it's not your turn, or move to Upstash's pay-as-you-go.
 
 ## Done (recent)
+- 2026-11-26: End-to-end tests on 8 devices (`npm run e2e`, `npm run e2e:live`); all 24 pass live. Simultaneous joins/guesses checked against live Redis. Fixed: TV never showed the winner, dead room links showed the join form, TV words cut off on small phones, tapped cards stuck lifted on touch screens.
 - 2026-11-26: Custom address https://clue.tylercollins.me (Cloudflare CNAME `clue` → Vercel, DNS only, on the personal Cloudflare account). clueline-navy.vercel.app still works too.
 - 2026-11-26: Live at https://clueline-navy.vercel.app (personal Vercel project `clueline`, Upstash Redis `clueline-redis`). Login protection covers preview builds only; the production address is public so players' phones can join. `clueline.vercel.app` belongs to someone else.
 - 2026-11-26: v0.1. Rooms with 4-letter codes, lobby with teams/captains, Everyday/Bible/Kids/custom word lists,
