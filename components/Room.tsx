@@ -51,6 +51,13 @@ export default function Room({ code }: { code: string }) {
     sessionRef.current = session;
     versionRef.current = null; // fetch a full view whenever who-we-are changes
     setView(null);
+    if (session === null) {
+      // On the join form: check once that the room exists, so a dead link says so up front.
+      fetch(`/api/rooms/${code}`, { cache: "no-store" })
+        .then((res) => res.status === 404 && setMissing(true))
+        .catch(() => {});
+      return;
+    }
     if (!session) return;
     let stop = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -66,7 +73,7 @@ export default function Room({ code }: { code: string }) {
       clearTimeout(timer);
       document.removeEventListener("visibilitychange", wake);
     };
-  }, [session, poll]);
+  }, [session, poll, code]);
 
   // If our saved seat no longer exists (room was recreated), drop it and show the join form.
   useEffect(() => {

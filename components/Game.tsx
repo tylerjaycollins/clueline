@@ -51,6 +51,19 @@ export default function Game({ view, act, now }: { view: RoomView; act: Act; now
             />
           ))}
         </div>
+        {isScreen && g.phase === "over" && g.winner && (
+          <div className={`winner ${g.winner}`} style={{ marginTop: 14 }}>
+            <h2>
+              <Trophy weight="fill" style={{ verticalAlign: "-4px" }} /> {TEAM_LABEL[g.winner]} wins!
+            </h2>
+            <p className="muted" style={{ margin: 0 }}>
+              {g.winReason === "trap"
+                ? `${TEAM_LABEL[otherTeam(g.winner)]} uncovered the trap.`
+                : `${TEAM_LABEL[g.winner]} found all their words.`}{" "}
+              Sun {view.wins.sun} · Tide {view.wins.tide} this session.
+            </p>
+          </div>
+        )}
         {!isScreen && (
           <div className="action-panel">
             <ActionPanel view={view} act={act} selected={selected} setSelected={setSelected} guess={guess} />

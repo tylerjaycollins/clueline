@@ -155,7 +155,10 @@ details.howto ol { padding-left: 20px; color: var(--muted); }
   transition: transform 0.08s, box-shadow 0.08s;
 }
 button.card { cursor: pointer; font-family: inherit; }
-button.card:hover { transform: translateY(-2px); box-shadow: 0 5px 0 rgba(0, 0, 0, 0.35); }
+/* Lift on hover only where there's a mouse; on touch screens the hover state sticks after a tap. */
+@media (hover: hover) {
+  button.card:hover { transform: translateY(-2px); box-shadow: 0 5px 0 rgba(0, 0, 0, 0.35); }
+}
 .card.long .word { font-size: 0.82em; }
 .card.xlong .word { font-size: 0.68em; letter-spacing: 0; }
 .card .tag { position: absolute; top: 4px; right: 5px; display: flex; opacity: 0.8; }
@@ -210,7 +213,7 @@ button.card:hover { transform: translateY(-2px); box-shadow: 0 5px 0 rgba(0, 0, 
   .lobby-grid, .game-grid, .tv .game-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 560px) {
-  .card { font-size: clamp(8px, 2.7vw, 14px); }
+  .card, .tv .card { font-size: clamp(8px, 2.7vw, 14px); }
   .teams { grid-template-columns: 1fr; }
   .hint-form { grid-template-columns: 1fr 1fr; }
   .hint-form .grow { grid-column: 1 / -1; }
