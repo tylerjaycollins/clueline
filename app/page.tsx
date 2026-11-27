@@ -1,0 +1,124 @@
+"use client";
+import { ArrowRight, Plus, Sun, Waves, WarningCircle } from "@phosphor-icons/react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { postJSON, rememberName, saveSession } from "@/components/client";
+
+type Joined = { code: string; playerId: string; secret: string };
+
+export default function Home() {
+  const router = useRouter();
+  const [name, setName] = useState("");
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState<"join" | "create" | null>(null);
+  const [joinError, setJoinError] = useState("");
+  const [createError, setCreateError] = useState("");
+
+  useEffect(() => setName(rememberName()), []);
+
+  function enter(j: Joined) {
+    rememberName(name.trim());
+    saveSession(j.code, { playerId: j.playerId, secret: j.secret });
+    router.push(`/${j.code}`);
+  }
+
+  async function join(e: React.FormEvent) {
+    e.preventDefault();
+    setJoinError("");
+    setBusy("join");
+    try {
+      enter(await postJSON<Joined>(`/api/rooms/${code}/join`, { name }));
+    } catch (err) {
+      setJoinError((err as Error).message);
+      setBusy(null);
+    }
+  }
+
+  async function create() {
+    setCreateError("");
+    setBusy("create");
+    try {
+      enter(await postJSON<Joined>("/api/rooms", { name }));
+    } catch (err) {
+      setCreateError((err as Error).message);
+      setBusy(null);
+    }
+  }
+
+  return (
+    <main className="narrow">
+      <div className="hero">
+        <h1 className="brand">
+          <Sun weight="fill" className="dot-sun" size={44} />
+          Clueline
+          <Waves weight="bold" className="dot-tide" size={44} />
+        </h1>
+        <p>One-word hints. Two teams. Don&apos;t touch the trap.</p>
+      </div>
+
+      <form className="panel" onSubmit={join}>
+        <label className="field">
+          <span>Your name</span>
+          <input
+            className="input"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={20}
+            placeholder="What should we call you?"
+            autoComplete="nickname"
+          />
+        </label>
+        <label className="field">
+          <span>Room code</span>
+          <input
+            className="input code-input"
+            value={code}
+            onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4))}
+            placeholder="ABCD"
+            inputMode="text"
+            autoCapitalize="characters"
+            autoComplete="off"
+          />
+          <div className="hint-text">The 4 letters on the host&apos;s screen.</div>
+        </label>
+        <button className="btn primary big full" disabled={code.length !== 4 || !name.trim() || !!busy}>
+          <ArrowRight weight="bold" /> {busy === "join" ? "Joining…" : "Join the game"}
+        </button>
+        {joinError && (
+          <div className="error">
+            <WarningCircle size={18} /> {joinError}
+          </div>
+        )}
+
+        <div className="divider">or</div>
+
+        <button type="button" className="btn big full" onClick={create} disabled={!name.trim() || !!busy}>
+          <Plus weight="bold" /> {busy === "create" ? "Making a room…" : "Start a new room"}
+        </button>
+        <div className="hint-text" style={{ textAlign: "center" }}>
+          You&apos;ll get a code to share with everyone else.
+        </div>
+        {createError && (
+          <div className="error">
+            <WarningCircle size={18} /> {createError}
+          </div>
+        )}
+      </form>
+
+      <details className="howto panel" style={{ marginTop: 16 }}>
+        <summary>How to play</summary>
+        <ol>
+          <li>Split into two teams, Sun and Tide. Each team picks one captain.</li>
+          <li>25 words are dealt. Only the captains can see which words belong to which team.</li>
+          <li>On your turn, your captain gives a one-word hint and a number, like &quot;OCEAN 2&quot;.</li>
+          <li>Your crew taps words they think match. Keep going while you&apos;re right; you get one extra guess.</li>
+          <li>Hit a blank or the other team&apos;s word and your turn ends. Hit the trap and you lose.</li>
+          <li>First team to uncover all their words wins.</li>
+        </ol>
+        <p className="muted">
+          Playing in one room? Open the room on a TV or laptop and tick &quot;This device is the TV screen&quot;.
+        </p>
+      </details>
+    </main>
+  );
+}

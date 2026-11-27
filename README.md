@@ -1,0 +1,28 @@
+# Clueline
+
+A party word game for two teams (Sun and Tide), played on phones with a 4-letter room code, Jackbox-style.
+Each team's captain gives one-word hints; the crew guesses which words on a 5×5 board belong to their team.
+One card is the trap: uncover it and you lose.
+
+## Run it
+
+```sh
+npm install
+npm run dev      # http://localhost:3000, rooms kept in memory
+npm test         # game-rule tests (lib/game.test.ts)
+```
+
+Without Redis env vars, rooms live in memory (fine for one dev server). On Vercel it needs the
+**Upstash Redis** Marketplace integration, which sets `KV_REST_API_URL` / `KV_REST_API_TOKEN`
+(or `UPSTASH_REDIS_REST_URL` / `_TOKEN`; either works).
+
+## How it fits together
+
+- `lib/game.ts`: all the rules, pure functions over a `Room` object. `viewFor()` builds what one
+  player may see (the key only goes to captains, or to everyone once the game ends).
+- `lib/store.ts`: one JSON value per room in Redis (`clueline:room:CODE`, 24h TTL), with a short
+  per-room lock so simultaneous taps can't overwrite each other.
+- `app/api/rooms/...`: create, join, poll (`GET ?v=<version>` returns `{same:true}` when nothing changed), act.
+- `components/Room.tsx`: polls once a second while the tab is visible; renders `Lobby` or `Game`.
+- Players are identified by an id + secret kept in `localStorage` (`clueline:CODE`), so a refresh keeps your seat.
+- Turn timer is enforced lazily: the first poll or action after the deadline passes the turn.
