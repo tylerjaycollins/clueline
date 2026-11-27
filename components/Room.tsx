@@ -18,6 +18,8 @@ export default function Room({ code }: { code: string }) {
   const [offline, setOffline] = useState(false);
   const versionRef = useRef<number | null>(null);
   const offsetRef = useRef(0);
+  // Which seat the current polling loop belongs to; replies for an older seat are ignored.
+  const sessionRef = useRef<Session | null | undefined>(undefined);
 
   useEffect(() => setSession(loadSession(code)), [code]);
 
@@ -28,17 +30,15 @@ export default function Room({ code }: { code: string }) {
   }, []);
 
   const poll = useCallback(async () => {
-    if (session === undefined) return;
-    const q = new URLSearchParams();
-    if (session) {
-      q.set("pid", session.playerId);
-      q.set("s", session.secret);
-    }
+    if (!session) return; // the join form doesn't need the room
+    const q = new URLSearchParams({ pid: session.playerId, s: session.secret });
     if (versionRef.current !== null) q.set("v", String(versionRef.current));
     try {
       const res = await fetch(`/api/rooms/${code}?${q}`, { cache: "no-store" });
+      if (sessionRef.current !== session) return; // we joined or left while this was in flight
       if (res.status === 404) return setMissing(true);
       const data = await res.json();
+      if (sessionRef.current !== session) return;
       setOffline(false);
       if (data.same) offsetRef.current = data.serverNow - Date.now();
       else if (data.view) apply(data.view);
@@ -48,8 +48,10 @@ export default function Room({ code }: { code: string }) {
   }, [code, session, apply]);
 
   useEffect(() => {
-    if (session === undefined) return;
+    sessionRef.current = session;
     versionRef.current = null; // fetch a full view whenever who-we-are changes
+    setView(null);
+    if (!session) return;
     let stop = false;
     let timer: ReturnType<typeof setTimeout>;
     const loop = async () => {
