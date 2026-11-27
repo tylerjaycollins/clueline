@@ -20,6 +20,7 @@
   to 2s when it's not your turn, or move to Upstash's pay-as-you-go.
 
 ## Done (recent)
+- 2026-11-26: Custom address https://clue.tylercollins.me (Cloudflare CNAME `clue` → Vercel, DNS only, on the personal Cloudflare account). clueline-navy.vercel.app still works too.
 - 2026-11-26: Live at https://clueline-navy.vercel.app (personal Vercel project `clueline`, Upstash Redis `clueline-redis`). Login protection covers preview builds only; the production address is public so players' phones can join. `clueline.vercel.app` belongs to someone else.
 - 2026-11-26: v0.1. Rooms with 4-letter codes, lobby with teams/captains, Everyday/Bible/Kids/custom word lists,
   turn timer, hints with validation, tap-then-confirm guessing, game log, win tally, rematch (same teams or
