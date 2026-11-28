@@ -1,13 +1,25 @@
 "use client";
-import { ArrowRight, Check, Copy, House, Monitor, WarningCircle } from "@phosphor-icons/react";
+import { ArrowRight, Check, Copy, Crown, GearSix, House, Monitor, Notepad, WarningCircle, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Action, RoomView } from "@/lib/types";
-import { clearSession, loadSession, postJSON, rememberName, saveSession, type Session } from "./client";
+import {
+  clearSession,
+  ColorsContext,
+  loadNotes,
+  loadSession,
+  postJSON,
+  rememberName,
+  saveNotes,
+  saveSession,
+  type Session,
+} from "./client";
 import Game from "./Game";
-import Lobby from "./Lobby";
+import Lobby, { SettingsPanel } from "./Lobby";
 
 const POLL_MS = 1000;
+/** Every this many polls, a screen checks in so others see it as connected. */
+const CHECK_IN_EVERY = 10;
 
 export type Act = (action: Action) => Promise<string | null>;
 
@@ -16,6 +28,9 @@ export default function Room({ code }: { code: string }) {
   const [view, setView] = useState<RoomView | null>(null);
   const [missing, setMissing] = useState(false);
   const [offline, setOffline] = useState(false);
+  const [removed, setRemoved] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const pollCount = useRef(0);
   const versionRef = useRef<number | null>(null);
   const offsetRef = useRef(0);
   // Which seat the current polling loop belongs to; replies for an older seat are ignored.
@@ -33,6 +48,7 @@ export default function Room({ code }: { code: string }) {
     if (!session) return; // the join form doesn't need the room
     const q = new URLSearchParams({ pid: session.playerId, s: session.secret });
     if (versionRef.current !== null) q.set("v", String(versionRef.current));
+    if (pollCount.current++ % CHECK_IN_EVERY === 0) q.set("seen", "1");
     try {
       const res = await fetch(`/api/rooms/${code}?${q}`, { cache: "no-store" });
       if (sessionRef.current !== session) return; // we joined or left while this was in flight
@@ -50,6 +66,7 @@ export default function Room({ code }: { code: string }) {
   useEffect(() => {
     sessionRef.current = session;
     versionRef.current = null; // fetch a full view whenever who-we-are changes
+    pollCount.current = 0; // and check in right away
     setView(null);
     if (session === null) {
       // On the join form: check once that the room exists, so a dead link says so up front.
@@ -78,6 +95,7 @@ export default function Room({ code }: { code: string }) {
   // If our saved seat no longer exists (room was recreated), drop it and show the join form.
   useEffect(() => {
     if (session && view && !view.me) {
+      setRemoved(true);
       clearSession(code);
       setSession(null);
     }
@@ -116,7 +134,16 @@ export default function Room({ code }: { code: string }) {
   }
 
   if (session === null) {
-    return <JoinHere code={code} onJoined={setSession} />;
+    return (
+      <JoinHere
+        code={code}
+        removed={removed}
+        onJoined={(s) => {
+          setRemoved(false);
+          setSession(s);
+        }}
+      />
+    );
   }
 
   if (!view) {
@@ -130,20 +157,34 @@ export default function Room({ code }: { code: string }) {
   const isScreen = !!view.me?.screen;
   const now = () => Date.now() + offsetRef.current;
 
+  const amHost = !!view.me && view.me.id === view.hostId;
+
   return (
-    <main className={`wrap ${isScreen ? "tv" : ""}`}>
-      <TopBar view={view} />
+    <ColorsContext.Provider value={view.settings.colors}>
+    <main className={`wrap colors-${view.settings.colors} ${isScreen ? "tv" : ""}`}>
+      <TopBar view={view} onSettings={amHost ? () => setSettingsOpen(true) : undefined} />
       {offline && (
         <div className="error" style={{ marginBottom: 12 }}>
           <WarningCircle size={18} /> Lost connection. Trying again…
         </div>
       )}
-      {view.game ? <Game view={view} act={act} now={now} /> : <Lobby view={view} act={act} />}
+      {view.game ? (
+        <Game view={view} act={act} now={now} />
+      ) : (
+        <Lobby view={view} act={act} openSettings={() => setSettingsOpen(true)} />
+      )}
+      {amHost && settingsOpen && (
+        <SettingsDialog onClose={() => setSettingsOpen(false)}>
+          <SettingsPanel view={view} act={act} />
+        </SettingsDialog>
+      )}
+      {!isScreen && <Notes code={code} />}
     </main>
+    </ColorsContext.Provider>
   );
 }
 
-function TopBar({ view }: { view: RoomView }) {
+function TopBar({ view, onSettings }: { view: RoomView; onSettings?: () => void }) {
   const [copied, setCopied] = useState(false);
   const [host, setHost] = useState("");
   useEffect(() => setHost(window.location.host), []);
@@ -176,14 +217,19 @@ function TopBar({ view }: { view: RoomView }) {
         <span className="muted">Room</span>
         <span className="code">{view.code}</span>
         <button className="btn small" onClick={copy}>
-          {copied ? <Check weight="bold" /> : <Copy weight="bold" />} {copied ? "Link copied" : "Copy invite link"}
+          {copied ? <Check weight="bold" /> : <Copy weight="bold" />} {copied ? "Copied" : "Invite link"}
         </button>
+        {onSettings && (
+          <button className="btn small icon" onClick={onSettings} aria-label="Room settings" title="Room settings">
+            <GearSix size={20} weight="bold" />
+          </button>
+        )}
       </div>
     </div>
   );
 }
 
-function JoinHere({ code, onJoined }: { code: string; onJoined: (s: Session) => void }) {
+function JoinHere({ code, removed, onJoined }: { code: string; removed: boolean; onJoined: (s: Session) => void }) {
   const [name, setName] = useState("");
   const [screen, setScreen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -209,13 +255,19 @@ function JoinHere({ code, onJoined }: { code: string; onJoined: (s: Session) => 
   return (
     <main className="narrow">
       <form className="panel" onSubmit={join}>
+        {removed && (
+          <p className="error" style={{ marginTop: 0 }}>
+            <WarningCircle size={18} /> You&apos;re no longer in this room. You can join again below.
+          </p>
+        )}
         <h2>
           Join room <span style={{ letterSpacing: "0.15em" }}>{code}</span>
         </h2>
         {!screen && (
           <label className="field">
             <span>Your name</span>
-            <input className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={20} autoFocus />
+            <input id="join-name" className="input" value={name} onChange={(e) => setName(e.target.value)} maxLength={20} autoFocus />
+            <div className="hint-text">Got disconnected? Type the same name to get your seat back.</div>
           </label>
         )}
         <label className="check" style={{ marginBottom: 16 }}>
@@ -235,5 +287,65 @@ function JoinHere({ code, onJoined }: { code: string; onJoined: (s: Session) => 
         )}
       </form>
     </main>
+  );
+}
+
+/** The room head's settings, in a native dialog over the page. */
+function SettingsDialog({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return (
+    <dialog ref={ref} className="sheet" onClose={onClose} onClick={(e) => e.target === ref.current && ref.current.close()}>
+      <div className="sheet-head">
+        <h2>
+          <Crown size={20} weight="fill" style={{ verticalAlign: "-3px", color: "var(--gold)" }} /> Room settings
+        </h2>
+        <button className="btn small icon" onClick={() => ref.current?.close()} aria-label="Close settings">
+          <X size={18} weight="bold" />
+        </button>
+      </div>
+      <p className="hint-text" style={{ marginTop: -4 }}>Only you, the room head, can change these. They apply for everyone right away.</p>
+      {children}
+    </dialog>
+  );
+}
+
+/** A private notepad that stays on this device for this room. */
+function Notes({ code }: { code: string }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  useEffect(() => setText(loadNotes(code)), [code]);
+  return (
+    <>
+      {open && (
+        <div className="notes" role="dialog" aria-label="My notes">
+          <div className="sheet-head">
+            <strong>
+              <Notepad size={18} weight="fill" style={{ verticalAlign: "-3px" }} /> My notes
+            </strong>
+            <button className="btn small icon" onClick={() => setOpen(false)} aria-label="Close notes">
+              <X size={16} weight="bold" />
+            </button>
+          </div>
+          <textarea
+            id="my-notes"
+            className="input"
+            rows={6}
+            value={text}
+            placeholder="Only you can see these. They stay on this device for later rounds."
+            onChange={(e) => {
+              setText(e.target.value);
+              saveNotes(code, e.target.value);
+            }}
+          />
+        </div>
+      )}
+      <button className="notes-fab" onClick={() => setOpen(!open)} aria-label={open ? "Close my notes" : "Open my notes"} aria-expanded={open}>
+        <Notepad size={24} weight="fill" />
+        {text.trim() && !open && <span className="dot-badge" />}
+      </button>
+    </>
   );
 }

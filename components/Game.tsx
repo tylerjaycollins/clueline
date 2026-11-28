@@ -1,20 +1,21 @@
 "use client";
 import {
   ArrowCounterClockwise,
+  ChatCircleText,
   Check,
-  Crown,
   HandPalm,
+  HandPointing,
   Hourglass,
   PaperPlaneTilt,
   SignOut,
   Swap,
   Trophy,
   UserPlus,
-  X,
+  Users,
 } from "@phosphor-icons/react";
-import { useEffect, useRef, useState } from "react";
-import type { CardView, GameView, PublicPlayer, RoomView, Team } from "@/lib/types";
-import { KindIcon, TEAM_LABEL } from "./client";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { CardView, GameView, RoomView, Team } from "@/lib/types";
+import { chime, KindIcon, useLabels } from "./client";
 import { ErrorLine, Person, ScreenToggle, TeamIcon, useAct } from "./Lobby";
 import type { Act } from "./Room";
 
@@ -23,55 +24,87 @@ const otherTeam = (t: Team): Team => (t === "sun" ? "tide" : "sun");
 export default function Game({ view, act, now }: { view: RoomView; act: Act; now: () => number }) {
   const g = view.game!;
   const me = view.me;
+  const L = useLabels();
   const isScreen = !!me?.screen;
   const myTurnToGuess = !!me && g.phase === "guess" && me.team === g.turn && me.role === "crew";
   const isCaptain = !!me && !!me.team && me.role === "captain";
-  const [selected, setSelected] = useState<number | null>(null);
-  const guess = useAct(act);
+  const [open, setOpen] = useState<number | null>(null);
+  const [showSide, setShowSide] = useState(false);
+  const pick = useAct(act);
 
-  // Drop a pending pick if the board moved on under us.
+  // Close the vote/guess menu if the board moved on under us.
   useEffect(() => {
-    if (selected !== null && (!myTurnToGuess || g.cards[selected]?.revealed)) setSelected(null);
-  }, [selected, myTurnToGuess, g.cards]);
+    if (open !== null && (!myTurnToGuess || g.cards[open]?.revealed)) setOpen(null);
+  }, [open, myTurnToGuess, g.cards]);
+
+  // Tapping anywhere else closes the menu.
+  useEffect(() => {
+    if (open === null) return;
+    const close = (e: PointerEvent) => {
+      if (!(e.target as Element).closest?.(".cell.open")) setOpen(null);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [open]);
 
   return (
     <div className="game-grid">
       <div>
         <StatusBar g={g} now={now} />
         <HintBar g={g} />
-        <div className={`board${isCaptain && g.phase !== "over" ? " captain" : ""}`} role="grid" aria-label="Word board">
+        <div
+          className={`board ${view.settings.layout}${isCaptain && g.phase !== "over" ? " captain" : ""}`}
+          role="grid"
+          aria-label="Word board"
+        >
           {g.cards.map((c, i) => (
             <Card
               key={i}
               card={c}
               over={g.phase === "over"}
               captainView={isCaptain}
-              selected={selected === i}
-              onPick={myTurnToGuess && !c.revealed ? () => setSelected(i) : undefined}
+              open={open === i}
+              mine={!!me && c.voters.includes(me.name)}
+              busy={pick.busy}
+              onTap={myTurnToGuess && !c.revealed ? () => setOpen(open === i ? null : i) : undefined}
+              onVote={async () => {
+                await pick.run({ type: "vote", index: i });
+                setOpen(null);
+              }}
+              onGuess={async () => {
+                await pick.run({ type: "guess", index: i });
+                setOpen(null);
+              }}
             />
           ))}
         </div>
+        <ErrorLine text={pick.error} />
         {isScreen && g.phase === "over" && g.winner && (
           <div className={`winner ${g.winner}`} style={{ marginTop: 14 }}>
             <h2>
-              <Trophy weight="fill" style={{ verticalAlign: "-4px" }} /> {TEAM_LABEL[g.winner]} wins!
+              <Trophy weight="fill" style={{ verticalAlign: "-4px" }} /> {L[g.winner]} wins!
             </h2>
             <p className="muted" style={{ margin: 0 }}>
               {g.winReason === "trap"
-                ? `${TEAM_LABEL[otherTeam(g.winner)]} uncovered the trap.`
-                : `${TEAM_LABEL[g.winner]} found all their words.`}{" "}
-              Sun {view.wins.sun} · Tide {view.wins.tide} this session.
+                ? `${L[otherTeam(g.winner)]} uncovered the trap.`
+                : `${L[g.winner]} found all their words.`}{" "}
+              {L.sun} {view.wins.sun} · {L.tide} {view.wins.tide} this session.
             </p>
           </div>
         )}
         {!isScreen && (
           <div className="action-panel">
-            <ActionPanel view={view} act={act} selected={selected} setSelected={setSelected} guess={guess} />
+            <ActionPanel view={view} act={act} />
           </div>
+        )}
+        {!isScreen && (
+          <button className="btn full side-toggle" onClick={() => setShowSide(!showSide)} aria-expanded={showSide}>
+            <Users weight="bold" /> {showSide ? "Hide players and game log" : "Players and game log"}
+          </button>
         )}
       </div>
 
-      <aside className="side">
+      <aside className={`side${showSide ? " open" : ""}`}>
         <Rosters view={view} act={act} />
         <Log g={g} />
         {isScreen ? <ScreenToggle act={act} on /> : g.phase !== "over" && <LeaveGame act={act} />}
@@ -81,13 +114,14 @@ export default function Game({ view, act, now }: { view: RoomView; act: Act; now
 }
 
 function StatusBar({ g, now }: { g: GameView; now: () => number }) {
+  const L = useLabels();
   const first = g.starting;
   return (
     <div className="status">
       <div className="score">
         {[first, otherTeam(first)].map((t) => (
           <span key={t} className={`chip ${t} ${g.phase !== "over" && g.turn !== t ? "dim" : ""}`}>
-            <TeamIcon team={t} size={16} /> {TEAM_LABEL[t]}: {g.remaining[t]} left
+            <TeamIcon team={t} size={16} /> {L[t]}: {g.remaining[t]} left
           </span>
         ))}
       </div>
@@ -95,7 +129,7 @@ function StatusBar({ g, now }: { g: GameView; now: () => number }) {
         <div className="row">
           <span className={`turn-banner ${g.turn}`}>
             <TeamIcon team={g.turn} />
-            {g.phase === "hint" ? `${TEAM_LABEL[g.turn]} captain is thinking…` : `${TEAM_LABEL[g.turn]} is guessing`}
+            {g.phase === "hint" ? `${L[g.turn]}'s Clue Giver is thinking…` : `${L[g.turn]} is guessing`}
           </span>
           <Countdown endsAt={g.turnEndsAt} now={now} />
         </div>
@@ -104,15 +138,34 @@ function StatusBar({ g, now }: { g: GameView; now: () => number }) {
   );
 }
 
+/** Shows the time left. At zero it chimes once and says so; it never changes the game. */
 function Countdown({ endsAt, now }: { endsAt: number | null; now: () => number }) {
   const [, force] = useState(0);
+  const sawRunning = useRef<number | null>(null);
+  const chimed = useRef<number | null>(null);
   useEffect(() => {
     if (!endsAt) return;
     const id = setInterval(() => force((n) => n + 1), 250);
     return () => clearInterval(id);
   }, [endsAt]);
+  const secs = endsAt ? Math.max(0, Math.ceil((endsAt - now()) / 1000)) : 0;
+  useEffect(() => {
+    if (!endsAt) return;
+    if (secs > 0) sawRunning.current = endsAt;
+    // Only chime for a clock we watched run out, not one that ended before this screen loaded.
+    else if (sawRunning.current === endsAt && chimed.current !== endsAt) {
+      chimed.current = endsAt;
+      chime();
+    }
+  }, [secs, endsAt]);
   if (!endsAt) return null;
-  const secs = Math.max(0, Math.ceil((endsAt - now()) / 1000));
+  if (secs === 0) {
+    return (
+      <span className="timer low up" role="alert">
+        <Hourglass size={16} weight="fill" /> Time&apos;s up!
+      </span>
+    );
+  }
   const m = Math.floor(secs / 60);
   const s = String(secs % 60).padStart(2, "0");
   return (
@@ -127,7 +180,7 @@ function HintBar({ g }: { g: GameView }) {
   const n = g.hint.count === "unlimited" ? "∞" : String(g.hint.count);
   return (
     <div className="hint-bar">
-      <span className="muted">Hint</span>
+      <span className="muted">Clue</span>
       <span className="word">{g.hint.word}</span>
       <span className="num">{n}</span>
       <span className="muted">
@@ -137,28 +190,47 @@ function HintBar({ g }: { g: GameView }) {
   );
 }
 
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((w) => [...w][0])
+    .join("")
+    .toUpperCase();
+
 function Card({
   card,
   over,
   captainView,
-  selected,
-  onPick,
+  open,
+  mine,
+  busy,
+  onTap,
+  onVote,
+  onGuess,
 }: {
   card: CardView;
   over: boolean;
   captainView: boolean;
-  selected: boolean;
-  onPick?: () => void;
+  open: boolean;
+  mine: boolean;
+  busy: boolean;
+  onTap?: () => void;
+  onVote: () => void;
+  onGuess: () => void;
 }) {
   let cls = "card";
   if (card.revealed && card.kind) cls += ` up up-${card.kind}`;
   else if (card.kind && (captainView || over)) cls += ` key-${card.kind}${over ? " over-unrevealed" : ""}`;
-  if (selected) cls += " selected";
+  if (card.voters.length) cls += " voted";
+  if (open) cls += " selected";
   // Shrink long words so they never break mid-word.
   const longest = Math.max(...card.word.split(" ").map((w) => w.length));
   if (longest >= 11) cls += " xlong";
   else if (longest >= 8) cls += " long";
 
+  const shown = card.voters.slice(0, 4);
   const inner = (
     <>
       {card.revealed && card.kind && (
@@ -172,41 +244,81 @@ function Card({
         </span>
       )}
       <span className="word">{card.word}</span>
+      {card.voters.length > 0 && (
+        <span className="votes" title={`Votes: ${card.voters.join(", ")}`}>
+          {shown.map((n) => (
+            <span key={n} className="av">
+              {initials(n)}
+            </span>
+          ))}
+          {card.voters.length > shown.length && <span className="av">+{card.voters.length - shown.length}</span>}
+        </span>
+      )}
     </>
   );
 
-  if (onPick) {
-    return (
-      <button className={cls} onClick={onPick} aria-pressed={selected}>
-        {inner}
-      </button>
-    );
-  }
-  return <div className={cls}>{inner}</div>;
+  return (
+    <div className={`cell${open ? " open" : ""}`}>
+      {onTap ? (
+        <button className={cls} onClick={onTap} aria-expanded={open} aria-label={`${card.word}: vote or guess`}>
+          {inner}
+        </button>
+      ) : (
+        <div className={cls}>{inner}</div>
+      )}
+      {open && <PickMenu word={card.word} mine={mine} busy={busy} onVote={onVote} onGuess={onGuess} />}
+    </div>
+  );
 }
 
-function ActionPanel({
-  view,
-  act,
-  selected,
-  setSelected,
-  guess,
+/** The menu above a tapped card. Vote is the big, safe choice; Guess is smaller and set apart. */
+function PickMenu({
+  word,
+  mine,
+  busy,
+  onVote,
+  onGuess,
 }: {
-  view: RoomView;
-  act: Act;
-  selected: number | null;
-  setSelected: (i: number | null) => void;
-  guess: ReturnType<typeof useAct>;
+  word: string;
+  mine: boolean;
+  busy: boolean;
+  onVote: () => void;
+  onGuess: () => void;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [dx, setDx] = useState(0);
+  // Keep the menu on screen when the card is at the edge of the board.
+  useLayoutEffect(() => {
+    const r = ref.current?.getBoundingClientRect();
+    if (!r) return;
+    const pad = 8;
+    if (r.left < pad) setDx(pad - r.left);
+    else if (r.right > window.innerWidth - pad) setDx(window.innerWidth - pad - r.right);
+  }, []);
+  return (
+    <div className="pick-menu" ref={ref} style={{ transform: `translateX(calc(-50% + ${dx}px))` }} role="menu">
+      <button className="btn vote" disabled={busy} onClick={onVote} role="menuitem">
+        <HandPointing weight="fill" /> {mine ? "Take back my vote" : "Vote"}
+      </button>
+      <button className="btn guess" disabled={busy} onClick={onGuess} role="menuitem">
+        <Check weight="bold" /> Guess {word}
+      </button>
+    </div>
+  );
+}
+
+function ActionPanel({ view, act }: { view: RoomView; act: Act }) {
+  const L = useLabels();
   const g = view.game!;
   const me = view.me!;
-  const captainName = (t: Team) =>
-    view.players.find((p) => p.team === t && p.role === "captain" && !p.screen)?.name ?? "the captain";
+  const pass = useAct(act);
+  const giverName = (t: Team) =>
+    view.players.find((p) => p.team === t && p.role === "captain" && !p.screen)?.name ?? "the Clue Giver";
 
   if (g.phase === "over") return <GameOver view={view} act={act} />;
 
   if (!me.team) {
-    return <div className="confirm-strip muted">You&apos;re watching. Join a team on the right to play.</div>;
+    return <div className="confirm-strip muted">You&apos;re watching. Join a team in the players list to play.</div>;
   }
 
   const myTurn = me.team === g.turn;
@@ -216,8 +328,8 @@ function ActionPanel({
     return (
       <div className="confirm-strip muted">
         {myTurn
-          ? `Waiting for ${captainName(g.turn)} to give your team a hint.`
-          : `${TEAM_LABEL[g.turn]}'s turn. ${captainName(g.turn)} is choosing a hint.`}
+          ? `Waiting for ${giverName(g.turn)} to give your team a clue.`
+          : `${L[g.turn]}'s turn. ${giverName(g.turn)} is choosing a clue.`}
       </div>
     );
   }
@@ -226,32 +338,7 @@ function ActionPanel({
   if (!myTurn || me.role !== "crew") {
     return (
       <div className="confirm-strip muted">
-        {myTurn ? "Your crew is guessing. No helping!" : `${TEAM_LABEL[g.turn]} is guessing.`}
-      </div>
-    );
-  }
-
-  if (selected !== null) {
-    const word = g.cards[selected].word;
-    return (
-      <div>
-        <div className="confirm-strip">
-          <strong style={{ fontSize: 18 }}>Guess {word}?</strong>
-          <button
-            className="btn primary"
-            disabled={guess.busy}
-            onClick={async () => {
-              await guess.run({ type: "guess", index: selected });
-              setSelected(null);
-            }}
-          >
-            <Check weight="bold" /> Yes, guess {word}
-          </button>
-          <button className="btn" onClick={() => setSelected(null)} disabled={guess.busy}>
-            <X weight="bold" /> Pick a different word
-          </button>
-        </div>
-        <ErrorLine text={guess.error} />
+        {myTurn ? "Your crew is guessing. No helping!" : `${L[g.turn]} is guessing.`}
       </div>
     );
   }
@@ -259,17 +346,17 @@ function ActionPanel({
   return (
     <div>
       <div className="confirm-strip" style={{ justifyContent: "space-between" }}>
-        <span>Tap the word you think your captain means. Talk it over with your crew first.</span>
+        <span>Tap a word to vote for it or guess it. Votes show your crew what you&apos;re thinking.</span>
         {g.guessedThisTurn > 0 && (
           <span style={{ textAlign: "right" }}>
-            <button className="btn" onClick={() => guess.run({ type: "pass" })} disabled={guess.busy}>
+            <button className="btn" onClick={() => pass.run({ type: "pass" })} disabled={pass.busy}>
               <HandPalm weight="bold" /> We&apos;re done guessing
             </button>
-            <div className="hint-text">Hands the turn to {TEAM_LABEL[otherTeam(g.turn)]}.</div>
+            <div className="hint-text">Hands the turn to {L[otherTeam(g.turn)]}.</div>
           </span>
         )}
       </div>
-      <ErrorLine text={guess.error} />
+      <ErrorLine text={pass.error} />
     </div>
   );
 }
@@ -290,8 +377,9 @@ function HintForm({ act }: { act: Act }) {
     <form onSubmit={submit} className="panel">
       <div className="hint-form">
         <label className="grow">
-          <span>Your hint (one word)</span>
+          <span>Your clue (one word)</span>
           <input
+            id="hint-word"
             ref={input}
             className="input"
             value={word}
@@ -304,7 +392,7 @@ function HintForm({ act }: { act: Act }) {
         </label>
         <label>
           <span>For how many words?</span>
-          <select className="input" value={count} onChange={(e) => setCount(e.target.value)}>
+          <select id="hint-count" className="input" value={count} onChange={(e) => setCount(e.target.value)}>
             {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => (
               <option key={n} value={n}>
                 {n}
@@ -315,7 +403,7 @@ function HintForm({ act }: { act: Act }) {
           </select>
         </label>
         <button className="btn primary" disabled={!word.trim() || h.busy}>
-          <PaperPlaneTilt weight="fill" /> Give hint
+          <PaperPlaneTilt weight="fill" /> Give clue
         </button>
       </div>
       <div className="hint-text">Your crew sees it right away. Their guesses are up to them, so keep a straight face.</div>
@@ -325,74 +413,83 @@ function HintForm({ act }: { act: Act }) {
 }
 
 function GameOver({ view, act }: { view: RoomView; act: Act }) {
+  const L = useLabels();
   const g = view.game!;
   const r = useAct(act);
   const w = g.winner!;
   return (
     <div className={`winner ${w}`}>
       <h2>
-        <Trophy weight="fill" style={{ verticalAlign: "-4px" }} /> {TEAM_LABEL[w]} wins!
+        <Trophy weight="fill" style={{ verticalAlign: "-4px" }} /> {L[w]} wins!
       </h2>
       <p className="muted" style={{ marginTop: 0 }}>
-        {g.winReason === "trap"
-          ? `${TEAM_LABEL[otherTeam(w)]} uncovered the trap.`
-          : `${TEAM_LABEL[w]} found all their words.`}{" "}
-        Sun {view.wins.sun} · Tide {view.wins.tide} this session.
+        {g.winReason === "trap" ? `${L[otherTeam(w)]} uncovered the trap.` : `${L[w]} found all their words.`}{" "}
+        {L.sun} {view.wins.sun} · {L.tide} {view.wins.tide} this session.
       </p>
       <div className="row" style={{ justifyContent: "center" }}>
         <button className="btn primary" disabled={r.busy} onClick={() => r.run({ type: "rematch", rotateCaptains: false })}>
           <ArrowCounterClockwise weight="bold" /> Play again, same teams
         </button>
         <button className="btn" disabled={r.busy} onClick={() => r.run({ type: "rematch", rotateCaptains: true })}>
-          <Swap weight="bold" /> Play again with new captains
+          <Swap weight="bold" /> Play again with new Clue Givers
         </button>
         <button className="btn" disabled={r.busy} onClick={() => r.run({ type: "lobby" })}>
           <SignOut weight="bold" /> Back to the lobby
         </button>
       </div>
-      <div className="hint-text">The lobby is where you can change teams, words or the timer.</div>
+      <div className="hint-text">
+        New Clue Givers keeps the teams and opens both Clue Giver seats in the lobby. The lobby is also where you change teams.
+      </div>
       <ErrorLine text={r.error} />
     </div>
   );
 }
 
 function Rosters({ view, act }: { view: RoomView; act: Act }) {
+  const L = useLabels();
   const me = view.me;
   const g = view.game!;
   const j = useAct(act);
   const canJoin = !!me && !me.screen && !(me.team && me.role === "captain") && g.phase !== "over";
+  const watching = view.players.filter((p) => !p.screen && !p.team);
   return (
     <div className="panel">
       {(["sun", "tide"] as Team[]).map((t) => {
         const members = view.players.filter((p) => !p.screen && p.team === t);
-        const cap = members.find((p) => p.role === "captain");
+        const giver = members.find((p) => p.role === "captain");
         return (
           <div key={t} className={`roster-team ${t}`}>
             <h4>
-              <TeamIcon team={t} size={18} /> {TEAM_LABEL[t]}
+              <TeamIcon team={t} size={18} /> {L[t]}
             </h4>
-            {cap && <Person p={cap} me={me} captain />}
+            {giver && <Person p={giver} view={view} act={act} />}
             {members
               .filter((p) => p.role === "crew")
-              .map((p: PublicPlayer) => (
-                <Person key={p.id} p={p} me={me} />
+              .map((p) => (
+                <Person key={p.id} p={p} view={view} act={act} />
               ))}
-            {canJoin && me!.team !== t && (
+            {canJoin && (me!.team !== t || !giver) && (
               <button
                 className="btn small"
                 style={{ marginTop: 4 }}
                 disabled={j.busy}
-                onClick={() =>
-                  j.run({ type: "setTeam", team: t, role: !cap ? "captain" : "crew" })
-                }
+                onClick={() => j.run({ type: "setTeam", team: t, role: !giver ? "captain" : "crew" })}
               >
-                {cap ? <UserPlus weight="bold" /> : <Crown weight="fill" />}{" "}
-                {cap ? `Join ${TEAM_LABEL[t]}'s crew` : `Be ${TEAM_LABEL[t]}'s captain`}
+                {giver ? <UserPlus weight="bold" /> : <ChatCircleText weight="fill" />}{" "}
+                {giver ? `Join ${L[t]}'s crew` : `Be ${L[t]}'s Clue Giver`}
               </button>
             )}
           </div>
         );
       })}
+      {watching.length > 0 && (
+        <div className="roster-team">
+          <h4>Watching</h4>
+          {watching.map((p) => (
+            <Person key={p.id} p={p} view={view} act={act} />
+          ))}
+        </div>
+      )}
       <ErrorLine text={j.error} />
     </div>
   );
@@ -442,12 +539,7 @@ function LeaveGame({ act }: { act: Act }) {
     <div className="panel" style={{ marginTop: 16 }}>
       <p style={{ marginTop: 0 }}>End this game and send everyone back to the lobby? It won&apos;t count as a win.</p>
       <div className="row">
-        <button
-          className="btn small"
-          style={{ background: "var(--danger)", borderColor: "var(--danger)", color: "#2b0505" }}
-          disabled={r.busy}
-          onClick={() => r.run({ type: "lobby" })}
-        >
+        <button className="btn small danger" disabled={r.busy} onClick={() => r.run({ type: "lobby" })}>
           Yes, end the game
         </button>
         <button className="btn small" onClick={() => setConfirming(false)}>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addPlayer, applyAction, checkHint, createRoom, startProblems, tick, viewFor } from "./game";
+import { addPlayer, applyAction, checkHint, createRoom, hostOf, startProblems, viewFor } from "./game";
 import type { Player, Room, Team } from "./types";
 import { WORD_PACKS } from "./words";
 
@@ -40,7 +40,7 @@ const find = (room: Room, kind: string) => room.game!.key.findIndex((k, i) => k 
 describe("lobby", () => {
   it("lists what's missing before a start", () => {
     const room = createRoom("ABCD", 0);
-    expect(startProblems(room)).toContain("Sun needs a captain.");
+    expect(startProblems(room)).toContain("Red needs a Clue Giver.");
     expect(setup().room && startProblems(setup().room)).toEqual([]);
   });
 
@@ -51,10 +51,70 @@ describe("lobby", () => {
     expect(p.sunCrew.role).toBe("captain");
   });
 
-  it("dedupes names", () => {
+  it("a name that is online is refused; an offline one takes the seat back", () => {
     const room = createRoom("ABCD", 0);
-    addPlayer(room, "Sam", { id: "a", secret: "a", now: 0 });
-    expect(addPlayer(room, "sam", { id: "b", secret: "b", now: 0 }).name).toBe("sam 2");
+    const sam = addPlayer(room, "Sam", { id: "a", secret: "a", now: 0 });
+    applyAction(room, sam, { type: "setTeam", team: "tide", role: "captain" }, 0);
+    expect(() => addPlayer(room, "sam", { id: "b", secret: "b", now: 10_000, seen: { a: 5_000 } })).toThrow(
+      /already playing/,
+    );
+    const back = addPlayer(room, "SAM", { id: "b", secret: "b", now: 60_000, seen: { a: 5_000 } });
+    expect(back).toBe(sam);
+    expect(back.team).toBe("tide");
+    expect(room.players).toHaveLength(1);
+  });
+
+  it("first player is the room head; only they change settings or remove players", () => {
+    const { room, p } = setup();
+    expect(hostOf(room)).toBe(p.sunCap.id);
+    expect(() => applyAction(room, p.sunCrew, { type: "settings", colors: "suntide" }, 0)).toThrow(/room head/);
+    expect(() => applyAction(room, p.sunCrew, { type: "kick", id: p.tideCrew.id }, 0)).toThrow(/room head/);
+    applyAction(room, p.sunCap, { type: "settings", colors: "suntide", layout: "flow" }, 0);
+    expect(room.settings.colors).toBe("suntide");
+    expect(room.settings.layout).toBe("flow");
+    applyAction(room, p.sunCap, { type: "kick", id: p.tideCrew.id }, 0);
+    expect(room.players.map((x) => x.id)).not.toContain(p.tideCrew.id);
+    expect(() => applyAction(room, p.sunCap, { type: "kick", id: p.sunCap.id }, 0)).toThrow(/yourself/);
+  });
+
+  it("the crown passes on when the room head has been gone two minutes", () => {
+    const { room, p } = setup();
+    const seen = { [p.sunCap.id]: 0, [p.sunCrew.id]: 200_000 };
+    expect(() => applyAction(room, p.tideCap, { type: "settings", timer: 60 }, 200_000, Math.random, seen)).toThrow(
+      /room head/,
+    ); // Ben joined before Cat and is connected, so Ben is next
+    applyAction(room, p.sunCrew, { type: "settings", timer: 60 }, 200_000, Math.random, seen);
+    expect(room.hostId).toBe(p.sunCrew.id);
+    // Still here (seen within two minutes): keeps the crown.
+    const { room: r2, p: p2 } = setup();
+    expect(() =>
+      applyAction(r2, p2.sunCrew, { type: "settings", timer: 60 }, 100_000, Math.random, { [p2.sunCap.id]: 0 }),
+    ).toThrow(/room head/);
+  });
+
+  it("removing a Clue Giver mid-game lets their crew step up", () => {
+    const { room, p } = started();
+    applyAction(room, p.sunCap, { type: "kick", id: p.tideCap.id }, 2000);
+    applyAction(room, p.tideCrew, { type: "setTeam", team: "tide", role: "captain" }, 2100);
+    expect(p.tideCrew.role).toBe("captain");
+  });
+
+  it("rooms saved before colors, layout and votes existed still work", () => {
+    const { room, p } = started();
+    delete (room.settings as Partial<typeof room.settings>).colors;
+    delete (room.settings as Partial<typeof room.settings>).layout;
+    delete room.game!.votes;
+    const v = viewFor(room, p.sunCrew, 0);
+    expect(v.settings.colors).toBe("redblue");
+    expect(v.settings.layout).toBe("grid");
+    expect(v.game!.cards.every((c) => c.voters.length === 0)).toBe(true);
+    expect(startProblems(room)).toEqual([]);
+  });
+
+  it("old rooms without a stored head use the earliest player", () => {
+    const { room, p } = setup();
+    delete room.hostId;
+    expect(viewFor(room, null, 0).hostId).toBe(p.sunCap.id);
   });
 });
 
@@ -85,7 +145,7 @@ describe("turns", () => {
   it("only the current captain can hint, and hint = n+1 guesses", () => {
     const { room, p } = started();
     const wrong = room.game!.turn === "sun" ? p.tideCap : p.sunCap;
-    expect(() => applyAction(room, wrong, { type: "hint", word: "zzz", count: 2 }, 2000)).toThrow(/captain/);
+    expect(() => applyAction(room, wrong, { type: "hint", word: "zzz", count: 2 }, 2000)).toThrow(/Clue Giver/);
     applyAction(room, cap(room, p), { type: "hint", word: "zzz", count: 2 }, 2000);
     expect(room.game!.phase).toBe("guess");
     expect(room.game!.guessesLeft).toBe(3);
@@ -140,27 +200,50 @@ describe("turns", () => {
     expect(room.game!.winReason).toBe("cleared");
   });
 
-  it("the timer passes the turn when it runs out", () => {
-    const { room } = started(60);
-    const team = room.game!.turn;
-    expect(tick(room, 30_000)).toBe(false);
-    expect(tick(room, 61_001)).toBe(true);
-    expect(room.game!.turn).not.toBe(team);
-    expect(room.game!.turnEndsAt).toBe(61_001 + 60_000);
+  it("the timer only shows time; the room head can turn it on or off mid-game", () => {
+    const { room, p } = started(60);
+    expect(room.game!.turnEndsAt).toBe(1000 + 60_000);
+    applyAction(room, p.sunCap, { type: "settings", timer: 0 }, 5000);
+    expect(room.game!.turnEndsAt).toBeNull();
+    applyAction(room, p.sunCap, { type: "settings", timer: 90 }, 7000);
+    expect(room.game!.turnEndsAt).toBe(7000 + 90_000);
+  });
+
+  it("guessers vote on words; votes show by name and clear once a card is picked", () => {
+    const { room, p } = started();
+    applyAction(room, cap(room, p), { type: "hint", word: "zzz", count: 1 }, 2000);
+    const rival = room.game!.turn === "sun" ? p.tideCrew : p.sunCrew;
+    expect(() => applyAction(room, rival, { type: "vote", index: 0 }, 2500)).toThrow(/guessing team/);
+    const b = find(room, "blank");
+    applyAction(room, crew(room, p), { type: "vote", index: b }, 2500);
+    expect(viewFor(room, null, 0).game!.cards[b].voters).toEqual([crew(room, p).name]);
+    applyAction(room, crew(room, p), { type: "vote", index: b }, 2600);
+    expect(viewFor(room, null, 0).game!.cards[b].voters).toEqual([]);
+    applyAction(room, crew(room, p), { type: "vote", index: b }, 2700);
+    applyAction(room, crew(room, p), { type: "guess", index: b }, 3000);
+    expect(room.game!.votes).toEqual({});
   });
 });
 
 describe("rematch", () => {
-  it("keeps teams, flips who starts, and can rotate captains", () => {
+  it("same teams flips who starts", () => {
     const { room, p } = started();
     const first = room.game!.starting;
     applyAction(room, cap(room, p), { type: "hint", word: "zzz", count: 1 }, 2000);
     applyAction(room, crew(room, p), { type: "guess", index: find(room, "trap") }, 3000);
-    applyAction(room, p.sunCrew, { type: "rematch", rotateCaptains: true }, 4000, seeded(3));
+    applyAction(room, p.sunCrew, { type: "rematch", rotateCaptains: false }, 4000, seeded(3));
     expect(room.game!.starting).not.toBe(first);
     expect(room.game!.round).toBe(2);
-    expect(p.sunCrew.role).toBe("captain");
-    expect(p.sunCap.role).toBe("crew");
+  });
+
+  it("new Clue Givers empties both seats and goes to the lobby, teams kept", () => {
+    const { room, p } = started();
+    applyAction(room, cap(room, p), { type: "hint", word: "zzz", count: 1 }, 2000);
+    applyAction(room, crew(room, p), { type: "guess", index: find(room, "trap") }, 3000);
+    applyAction(room, p.sunCrew, { type: "rematch", rotateCaptains: true }, 4000);
+    expect(room.game).toBeNull();
+    expect(room.players.every((x) => x.role === "crew")).toBe(true);
+    expect(p.sunCap.team).toBe("sun");
   });
 });
 

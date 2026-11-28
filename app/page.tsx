@@ -1,5 +1,5 @@
 "use client";
-import { ArrowRight, Plus, Sun, Waves, WarningCircle } from "@phosphor-icons/react";
+import { ArrowRight, Circle, Plus, Triangle, WarningCircle } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { postJSON, rememberName, saveSession } from "@/components/client";
@@ -49,11 +49,11 @@ export default function Home() {
     <main className="narrow">
       <div className="hero">
         <h1 className="brand">
-          <Sun weight="fill" className="dot-sun" size={44} />
+          <Circle weight="fill" style={{ color: "#e5484d" }} size={36} />
           Clueline
-          <Waves weight="bold" className="dot-tide" size={44} />
+          <Triangle weight="fill" style={{ color: "#3b74f0" }} size={36} />
         </h1>
-        <p>One-word hints. Two teams. Don&apos;t touch the trap.</p>
+        <p>One-word clues. Two teams. Don&apos;t touch the trap.</p>
       </div>
 
       <form className="panel" onSubmit={join}>
@@ -108,10 +108,10 @@ export default function Home() {
       <details className="howto panel" style={{ marginTop: 16 }}>
         <summary>How to play</summary>
         <ol>
-          <li>Split into two teams, Sun and Tide. Each team picks one captain.</li>
-          <li>25 words are dealt. Only the captains can see which words belong to which team.</li>
-          <li>On your turn, your captain gives a one-word hint and a number, like &quot;OCEAN 2&quot;.</li>
-          <li>Your crew taps words they think match. Keep going while you&apos;re right; you get one extra guess.</li>
+          <li>Split into two teams, Red and Blue. Each team picks one Clue Giver.</li>
+          <li>25 words are dealt. Only the Clue Givers can see which words belong to which team.</li>
+          <li>On your turn, your Clue Giver gives a one-word clue and a number, like &quot;OCEAN 2&quot;.</li>
+          <li>Your crew taps words to vote on them, then guesses. Keep going while you&apos;re right; you get one extra guess.</li>
           <li>Hit a blank or the other team&apos;s word and your turn ends. Hit the trap and you lose.</li>
           <li>First team to uncover all their words wins.</li>
         </ol>

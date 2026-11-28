@@ -1,7 +1,7 @@
 # Clueline
 
-A party word game for two teams (Sun and Tide), played on phones with a 4-letter room code, Jackbox-style.
-Each team's captain gives one-word hints; the crew guesses which words on a 5×5 board belong to their team.
+A party word game for two teams (Red and Blue, or Sun and Tide), played on phones with a 4-letter room code, Jackbox-style.
+Each team's Clue Giver gives one-word clues; the crew guesses which words on a 5×5 board belong to their team.
 One card is the trap: uncover it and you lose.
 
 ## Run it
@@ -27,10 +27,12 @@ Without Redis env vars, rooms live in memory (fine for one dev server). On Verce
 ## How it fits together
 
 - `lib/game.ts`: all the rules, pure functions over a `Room` object. `viewFor()` builds what one
-  player may see (the key only goes to captains, or to everyone once the game ends).
+  player may see (the key only goes to Clue Givers, or to everyone once the game ends).
 - `lib/store.ts`: one JSON value per room in Redis (`clueline:room:CODE`, 24h TTL), with a short
   per-room lock so simultaneous taps can't overwrite each other.
 - `app/api/rooms/...`: create, join, poll (`GET ?v=<version>` returns `{same:true}` when nothing changed), act.
 - `components/Room.tsx`: polls once a second while the tab is visible; renders `Lobby` or `Game`.
 - Players are identified by an id + secret kept in `localStorage` (`clueline:CODE`), so a refresh keeps your seat.
-- Turn timer is enforced lazily: the first poll or action after the deadline passes the turn.
+- Turn timer only informs: at zero every screen chimes and shows "Time's up!"; nothing changes in the game.
+- Who's connected: every 10th poll adds `?seen=1`, stored in a Redis hash `clueline:seen:CODE` (not the room, so it never bumps the version). Joining with the name of a player not seen for 30 seconds takes their seat.
+- The room head is `room.hostId` (first to join); older rooms fall back to the earliest player.

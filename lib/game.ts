@@ -1,6 +1,7 @@
 import type {
   Action,
   CardKind,
+  Colors,
   Game,
   GameView,
   HintCount,
@@ -20,12 +21,19 @@ export class GameError extends Error {
 }
 
 export type Rng = () => number;
+/** Player id -> last time their screen checked in (ms). */
+export type Seen = Record<string, number>;
 
 export const TEAMS: Team[] = ["sun", "tide"];
-export const TEAM_NAMES: Record<Team, string> = { sun: "Sun", tide: "Tide" };
+export const COLOR_NAMES: Record<Colors, Record<Team, string>> = {
+  redblue: { sun: "Red", tide: "Blue" },
+  suntide: { sun: "Sun", tide: "Tide" },
+};
 export const other = (t: Team): Team => (t === "sun" ? "tide" : "sun");
 export const TIMER_CHOICES = [0, 60, 90, 120, 180];
 export const MAX_PLAYERS = 30;
+/** A player counts as connected if their screen checked in this recently. */
+export const ONLINE_MS = 30_000;
 
 function shuffle<T>(arr: T[], rng: Rng): T[] {
   const a = arr.slice();
@@ -37,8 +45,13 @@ function shuffle<T>(arr: T[], rng: Rng): T[] {
 }
 
 export function defaultSettings(): Settings {
-  return { timer: 0, pack: "everyday", customWords: [] };
+  return { timer: 0, pack: "everyday", customWords: [], colors: "redblue", layout: "grid" };
 }
+
+/** Rooms saved before a setting existed get its default. */
+export const settingsOf = (room: Room): Settings => ({ ...defaultSettings(), ...room.settings });
+
+export const teamName = (room: Room, t: Team) => COLOR_NAMES[settingsOf(room).colors][t];
 
 export function cleanName(raw: unknown): string {
   const name = String(raw ?? "").replace(/\s+/g, " ").trim().slice(0, 20);
@@ -52,35 +65,79 @@ export function createRoom(code: string, now: number): Room {
     version: 1,
     createdAt: now,
     players: [],
+    hostId: null,
     settings: defaultSettings(),
     game: null,
     wins: { sun: 0, tide: 0 },
   };
 }
 
+/** If the room head's screen has been gone this long, the crown passes on so settings aren't locked. */
+export const HOST_AWAY_MS = 120_000;
+
+/**
+ * The room head: the stored one while they're here and connected, else the earliest-joined
+ * connected player, else the earliest player. Without `seen`, connection isn't checked.
+ */
+export function hostOf(room: Room, seen?: Seen, now = 0): string | null {
+  const here = (id: string) => !seen || now - (seen[id] ?? 0) < HOST_AWAY_MS;
+  if (room.hostId && room.players.some((p) => p.id === room.hostId) && here(room.hostId)) return room.hostId;
+  const people = room.players.filter((p) => !p.screen);
+  const pool = people.filter((p) => here(p.id));
+  return (pool.length ? pool : people.length ? people : room.players).reduce<Player | null>(
+    (a, p) => (!a || p.joinedAt < a.joinedAt ? p : a),
+    null,
+  )?.id ?? null;
+}
+
+const isOnline = (seen: Seen, id: string, now: number) => now - (seen[id] ?? 0) < ONLINE_MS;
+
+/**
+ * Add a player. Typing the name of someone who's in the room but not connected takes
+ * their seat back (same team, role and id), which is how a dropped phone rejoins.
+ */
 export function addPlayer(
   room: Room,
   rawName: string,
-  opts: { id: string; secret: string; screen?: boolean; now: number },
+  opts: { id: string; secret: string; screen?: boolean; now: number; seen?: Seen },
 ): Player {
-  if (room.players.length >= MAX_PLAYERS) throw new GameError("This room is full.");
-  let name = opts.screen ? "TV screen" : cleanName(rawName);
-  const taken = new Set(room.players.map((p) => p.name.toLowerCase()));
-  if (taken.has(name.toLowerCase())) {
-    let n = 2;
-    while (taken.has(`${name} ${n}`.toLowerCase())) n++;
-    name = `${name} ${n}`;
+  if (opts.screen) {
+    if (room.players.length >= MAX_PLAYERS) throw new GameError("This room is full.");
+    const taken = new Set(room.players.map((p) => p.name.toLowerCase()));
+    let name = "TV screen";
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `TV screen ${n}`;
+    const screen: Player = {
+      id: opts.id,
+      secret: opts.secret,
+      name,
+      team: null,
+      role: "crew",
+      screen: true,
+      joinedAt: opts.now,
+    };
+    room.players.push(screen);
+    return screen;
   }
+  const name = cleanName(rawName);
+  const same = room.players.find((p) => !p.screen && p.name.toLowerCase() === name.toLowerCase());
+  if (same) {
+    if (isOnline(opts.seen ?? {}, same.id, opts.now)) {
+      throw new GameError(`Someone named ${same.name} is already playing. Add a letter or nickname, like "${same.name} C".`);
+    }
+    return same;
+  }
+  if (room.players.length >= MAX_PLAYERS) throw new GameError("This room is full.");
   const player: Player = {
     id: opts.id,
     secret: opts.secret,
     name,
     team: null,
     role: "crew",
-    screen: !!opts.screen,
+    screen: false,
     joinedAt: opts.now,
   };
   room.players.push(player);
+  room.hostId = hostOf(room);
   return player;
 }
 
@@ -101,10 +158,10 @@ function crewOf(room: Room, team: Team) {
 export function startProblems(room: Room): string[] {
   const problems: string[] = [];
   for (const t of TEAMS) {
-    if (!captainOf(room, t)) problems.push(`${TEAM_NAMES[t]} needs a captain.`);
-    if (crewOf(room, t).length === 0) problems.push(`${TEAM_NAMES[t]} needs at least one guesser.`);
+    if (!captainOf(room, t)) problems.push(`${teamName(room, t)} needs a Clue Giver.`);
+    if (crewOf(room, t).length === 0) problems.push(`${teamName(room, t)} needs at least one guesser.`);
   }
-  const pool = wordPool(room.settings).length;
+  const pool = wordPool(settingsOf(room)).length;
   if (pool < 25) problems.push(`Your word list needs at least 25 words (it has ${pool}).`);
   return problems;
 }
@@ -114,7 +171,7 @@ function deadline(room: Room, now: number): number | null {
 }
 
 export function newGame(room: Room, starting: Team, now: number, rng: Rng): Game {
-  const pool = wordPool(room.settings);
+  const pool = wordPool(settingsOf(room));
   if (pool.length < 25) {
     throw new GameError(`Your word list needs at least 25 words (it has ${pool.length}).`);
   }
@@ -143,10 +200,11 @@ export function newGame(room: Room, starting: Team, now: number, rng: Rng): Game
         at: now,
         team: starting,
         kind: "start",
-        text: `${TEAM_NAMES[starting]} goes first with 9 words. ${TEAM_NAMES[other(starting)]} has 8.`,
+        text: `${teamName(room, starting)} goes first with 9 words. ${teamName(room, other(starting))} has 8.`,
       },
     ],
     round: (room.game?.round ?? 0) + 1,
+    votes: {},
   };
 }
 
@@ -166,6 +224,7 @@ function endTurn(room: Room, now: number) {
   g.guessesLeft = null;
   g.guessedThisTurn = 0;
   g.turnEndsAt = deadline(room, now);
+  g.votes = {};
 }
 
 function win(room: Room, team: Team, reason: "cleared" | "trap", now: number) {
@@ -174,6 +233,7 @@ function win(room: Room, team: Team, reason: "cleared" | "trap", now: number) {
   g.winner = team;
   g.winReason = reason;
   g.turnEndsAt = null;
+  g.votes = {};
   room.wins[team]++;
   g.log.push({
     at: now,
@@ -181,8 +241,8 @@ function win(room: Room, team: Team, reason: "cleared" | "trap", now: number) {
     kind: "win",
     text:
       reason === "trap"
-        ? `${TEAM_NAMES[other(team)]} found the trap. ${TEAM_NAMES[team]} wins!`
-        : `${TEAM_NAMES[team]} found all their words and wins!`,
+        ? `${teamName(room, other(team))} found the trap. ${teamName(room, team)} wins!`
+        : `${teamName(room, team)} found all their words and wins!`,
   });
 }
 
@@ -205,37 +265,20 @@ export function checkHint(game: Game, rawWord: string, count: HintCount): string
   return word;
 }
 
-/** End the current step if its timer ran out. Returns true when the room changed. */
-export function tick(room: Room, now: number): boolean {
-  const g = room.game;
-  if (!g || g.phase === "over" || !g.turnEndsAt || now < g.turnEndsAt) return false;
-  g.log.push({
-    at: now,
-    team: g.turn,
-    kind: "timeout",
-    text:
-      g.phase === "hint"
-        ? `${TEAM_NAMES[g.turn]}'s captain ran out of time, so the turn passes.`
-        : `${TEAM_NAMES[g.turn]} ran out of time.`,
-  });
-  endTurn(room, now);
-  return true;
-}
-
-function rotateCaptains(room: Room) {
-  for (const t of TEAMS) {
-    const team = room.players
-      .filter((p) => !p.screen && p.team === t)
-      .sort((a, b) => a.joinedAt - b.joinedAt);
-    if (team.length < 2) continue;
-    const idx = team.findIndex((p) => p.role === "captain");
-    team.forEach((p) => (p.role = "crew"));
-    team[(idx + 1) % team.length].role = "captain";
-  }
-}
-
-export function applyAction(room: Room, me: Player, action: Action, now: number, rng: Rng = Math.random) {
-  tick(room, now);
+export function applyAction(
+  room: Room,
+  me: Player,
+  action: Action,
+  now: number,
+  rng: Rng = Math.random,
+  seen?: Seen,
+) {
+  const requireHost = (what: string) => {
+    // The person acting is connected by definition.
+    const host = hostOf(room, seen && { ...seen, [me.id]: now }, now);
+    if (host !== me.id) throw new GameError(`Only the room head can ${what}.`);
+    room.hostId = host; // the crown may have just passed to them
+  };
   const g = room.game;
   const active = !!g && g.phase !== "over";
 
@@ -246,13 +289,13 @@ export function applyAction(room: Room, me: Player, action: Action, now: number,
       if (team !== null && !TEAMS.includes(team)) throw new GameError("Unknown team.");
       if (role !== "captain" && role !== "crew") throw new GameError("Unknown role.");
       if (active && me.role === "captain" && me.team) {
-        throw new GameError("Captains stay put until this game ends.");
+        throw new GameError("Clue Givers stay put until this game ends.");
       }
       if (team && role === "captain") {
         const current = captainOf(room, team);
         if (current && current.id !== me.id) {
-          if (active) throw new GameError(`${TEAM_NAMES[team]} already has a captain this game.`);
-          current.role = "crew"; // swap: the old captain joins the crew
+          if (active) throw new GameError(`${teamName(room, team)} already has a Clue Giver this game.`);
+          current.role = "crew"; // swap: the old Clue Giver joins the crew
         }
       }
       me.team = team;
@@ -270,10 +313,13 @@ export function applyAction(room: Room, me: Player, action: Action, now: number,
     }
 
     case "settings": {
-      if (active) throw new GameError("Settings can be changed between games.");
+      requireHost("change settings");
+      room.settings = settingsOf(room);
       if (action.timer !== undefined) {
         if (!TIMER_CHOICES.includes(action.timer)) throw new GameError("Pick a timer from the list.");
         room.settings.timer = action.timer;
+        // Takes effect right away: restart the clock on the current step, or stop it.
+        if (g && active) g.turnEndsAt = deadline(room, now);
       }
       if (action.pack !== undefined) {
         if (action.pack !== "custom" && !(action.pack in WORD_PACKS)) throw new GameError("Unknown word list.");
@@ -286,6 +332,24 @@ export function applyAction(room: Room, me: Player, action: Action, now: number,
           .filter((w) => w.length <= 20)
           .slice(0, 500);
       }
+      if (action.colors !== undefined) {
+        if (!(action.colors in COLOR_NAMES)) throw new GameError("Unknown team colors.");
+        room.settings.colors = action.colors;
+      }
+      if (action.layout !== undefined) {
+        if (action.layout !== "grid" && action.layout !== "flow") throw new GameError("Unknown board style.");
+        room.settings.layout = action.layout;
+      }
+      return;
+    }
+
+    case "kick": {
+      requireHost("remove players");
+      if (action.id === me.id) throw new GameError("You can't remove yourself.");
+      const i = room.players.findIndex((p) => p.id === action.id);
+      if (i < 0) return; // already gone
+      room.players.splice(i, 1);
+      if (g?.votes) delete g.votes[action.id];
       return;
     }
 
@@ -312,7 +376,12 @@ export function applyAction(room: Room, me: Player, action: Action, now: number,
 
     case "rematch": {
       if (!g || g.phase !== "over") throw new GameError("Finish this game first.");
-      if (action.rotateCaptains) rotateCaptains(room);
+      if (action.rotateCaptains) {
+        // Empty both Clue Giver seats and go back to the lobby so new ones can step up.
+        room.players.forEach((p) => (p.role = "crew"));
+        room.game = null;
+        return;
+      }
       const problems = startProblems(room);
       if (problems.length) throw new GameError(problems.join(" "));
       room.game = newGame(room, other(g.starting), now, rng);
@@ -328,7 +397,7 @@ export function applyAction(room: Room, me: Player, action: Action, now: number,
     case "hint": {
       if (!g || g.phase !== "hint") throw new GameError("It isn't time for a hint.");
       if (me.team !== g.turn || me.role !== "captain") {
-        throw new GameError(`Only ${TEAM_NAMES[g.turn]}'s captain can give this hint.`);
+        throw new GameError(`Only ${teamName(room, g.turn)}'s Clue Giver can give this hint.`);
       }
       const word = checkHint(g, action.word, action.count);
       const count = action.count;
@@ -346,20 +415,32 @@ export function applyAction(room: Room, me: Player, action: Action, now: number,
       return;
     }
 
+    case "vote": {
+      if (!g || g.phase !== "guess") throw new GameError("Votes open once there's a hint.");
+      if (me.team !== g.turn || me.role !== "crew") throw new GameError("Only the guessing team can vote.");
+      const i = action.index;
+      if (!Number.isInteger(i) || i < 0 || i >= 25 || g.revealed[i]) throw new GameError("Pick a covered word.");
+      g.votes ??= {};
+      const mine = g.votes[me.id] ?? [];
+      g.votes[me.id] = mine.includes(i) ? mine.filter((x) => x !== i) : [...mine, i];
+      return;
+    }
+
     case "guess": {
       if (!g || g.phase !== "guess") throw new GameError("It isn't time to guess.");
       if (me.team !== g.turn || me.role !== "crew") {
-        throw new GameError(`Only ${TEAM_NAMES[g.turn]}'s guessers can pick a word now.`);
+        throw new GameError(`Only ${teamName(room, g.turn)}'s guessers can pick a word now.`);
       }
       const i = action.index;
       if (!Number.isInteger(i) || i < 0 || i >= 25) throw new GameError("Unknown card.");
       if (g.revealed[i]) throw new GameError("That word is already uncovered.");
       g.revealed[i] = true;
       g.guessedThisTurn++;
+      for (const id in g.votes ?? {}) g.votes![id] = g.votes![id].filter((x) => x !== i);
       const kind = g.key[i];
       const team = g.turn;
       const label =
-        kind === "blank" ? "a blank" : kind === "trap" ? "the trap" : `a ${TEAM_NAMES[kind]} word`;
+        kind === "blank" ? "a blank" : kind === "trap" ? "the trap" : `a ${teamName(room, kind)} word`;
       g.log.push({ at: now, team, kind: "guess", card: kind, text: `${me.name} picked ${g.words[i]} (${label}).` });
 
       if (kind === "trap") return win(room, other(team), "trap", now);
@@ -377,7 +458,7 @@ export function applyAction(room: Room, me: Player, action: Action, now: number,
     case "pass": {
       if (!g || g.phase !== "guess") throw new GameError("It isn't time to guess.");
       if (me.team !== g.turn || me.role !== "crew") throw new GameError("Only the guessing team can end its turn.");
-      g.log.push({ at: now, team: g.turn, kind: "pass", text: `${me.name} ended ${TEAM_NAMES[g.turn]}'s turn.` });
+      g.log.push({ at: now, team: g.turn, kind: "pass", text: `${me.name} ended ${teamName(room, g.turn)}'s turn.` });
       return endTurn(room, now);
     }
 
@@ -386,20 +467,29 @@ export function applyAction(room: Room, me: Player, action: Action, now: number,
   }
 }
 
-function publicPlayer(p: Player): PublicPlayer {
-  return { id: p.id, name: p.name, team: p.team, role: p.role, screen: p.screen };
-}
-
-export function viewFor(room: Room, me: Player | null, now: number): RoomView {
+export function viewFor(room: Room, me: Player | null, now: number, seen?: Seen): RoomView {
   const g = room.game;
+  const publicPlayer = (p: Player): PublicPlayer => ({
+    id: p.id,
+    name: p.name,
+    team: p.team,
+    role: p.role,
+    screen: p.screen,
+    online: p.id === me?.id || isOnline(seen ?? {}, p.id, now),
+  });
   let game: GameView | null = null;
   if (g) {
     const seeKey = g.phase === "over" || (!!me && !me.screen && !!me.team && me.role === "captain");
+    const name = (id: string) => room.players.find((p) => p.id === id)?.name;
     game = {
       cards: g.words.map((word, i) => ({
         word,
         revealed: g.revealed[i],
         kind: g.revealed[i] || seeKey ? g.key[i] : null,
+        voters: Object.entries(g.votes ?? {})
+          .filter(([, idx]) => idx.includes(i))
+          .map(([id]) => name(id))
+          .filter((n): n is string => !!n),
       })),
       starting: g.starting,
       turn: g.turn,
@@ -420,7 +510,8 @@ export function viewFor(room: Room, me: Player | null, now: number): RoomView {
     version: room.version,
     me: me ? publicPlayer(me) : null,
     players: room.players.map(publicPlayer),
-    settings: room.settings,
+    hostId: hostOf(room, seen && me ? { ...seen, [me.id]: now } : seen, now),
+    settings: settingsOf(room),
     game,
     wins: room.wins,
     startProblems: startProblems(room),

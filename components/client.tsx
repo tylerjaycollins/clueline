@@ -1,6 +1,12 @@
 "use client";
-import { Minus, Skull, Sun, Waves } from "@phosphor-icons/react";
-import type { CardKind, Team } from "@/lib/types";
+import { Circle, Minus, Skull, Sun, Triangle, Waves } from "@phosphor-icons/react";
+import { createContext, useContext } from "react";
+import { COLOR_NAMES } from "@/lib/game";
+import type { CardKind, Colors, Team } from "@/lib/types";
+
+/** The room's team colors; every team name and icon reads it. */
+export const ColorsContext = createContext<Colors>("redblue");
+export const useLabels = (): Record<Team, string> => COLOR_NAMES[useContext(ColorsContext)];
 
 export type Session = { playerId: string; secret: string };
 
@@ -47,11 +53,46 @@ export async function postJSON<T>(url: string, body: unknown): Promise<T> {
   return data as T;
 }
 
-export const TEAM_LABEL: Record<Team, string> = { sun: "Sun", tide: "Tide" };
-
 export function KindIcon({ kind, size = 16 }: { kind: CardKind; size?: number }) {
+  const colors = useContext(ColorsContext);
+  // Red and Blue get shapes as well as colors, so color-blind players can tell them apart.
+  if (colors === "redblue" && kind === "sun") return <Circle size={size} weight="fill" aria-label="Red" />;
+  if (colors === "redblue" && kind === "tide") return <Triangle size={size} weight="fill" aria-label="Blue" />;
   if (kind === "sun") return <Sun size={size} weight="fill" aria-label="Sun" />;
   if (kind === "tide") return <Waves size={size} weight="bold" aria-label="Tide" />;
   if (kind === "trap") return <Skull size={size} weight="fill" aria-label="Trap" />;
   return <Minus size={size} weight="bold" aria-label="Blank" />;
+}
+
+export function loadNotes(code: string): string {
+  try {
+    return localStorage.getItem(`clueline:notes:${code}`) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveNotes(code: string, text: string) {
+  try {
+    localStorage.setItem(`clueline:notes:${code}`, text);
+  } catch {}
+}
+
+/** A short two-note chime plus a buzz on phones that allow it. */
+export function chime() {
+  try {
+    const a = new AudioContext();
+    [880, 660].forEach((hz, i) => {
+      const t = a.currentTime + i * 0.2;
+      const o = a.createOscillator();
+      const gain = a.createGain();
+      o.frequency.value = hz;
+      gain.gain.setValueAtTime(0.25, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.4);
+      o.connect(gain).connect(a.destination);
+      o.start(t);
+      o.stop(t + 0.45);
+    });
+    navigator.vibrate?.(300);
+  } catch {}
 }

@@ -1,21 +1,26 @@
 "use client";
 import {
+  ArrowUUpLeft,
+  ChatCircleText,
+  FloppyDisk,
+  GridFour,
+  Rows,
   Crown,
+  GearSix,
   Monitor,
   Play,
   Shuffle,
-  Sun,
   Timer,
   User,
   UserPlus,
-  Waves,
   WarningCircle,
+  X,
   XCircle,
 } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { Action, PackId, PublicPlayer, RoomView, Team } from "@/lib/types";
 import { WORD_PACKS, parseCustomWords } from "@/lib/words";
-import { TEAM_LABEL } from "./client";
+import { KindIcon, useLabels } from "./client";
 import type { Act } from "./Room";
 
 export function useAct(act: Act) {
@@ -39,7 +44,7 @@ export function ErrorLine({ text }: { text: string }) {
 }
 
 export function TeamIcon({ team, size = 20 }: { team: Team; size?: number }) {
-  return team === "sun" ? <Sun size={size} weight="fill" /> : <Waves size={size} weight="bold" />;
+  return <KindIcon kind={team} size={size} />;
 }
 
 const TIMER_LABELS: Record<number, string> = {
@@ -50,8 +55,9 @@ const TIMER_LABELS: Record<number, string> = {
   180: "3 minutes",
 };
 
-export default function Lobby({ view, act }: { view: RoomView; act: Act }) {
+export default function Lobby({ view, act, openSettings }: { view: RoomView; act: Act; openSettings: () => void }) {
   const me = view.me;
+  const L = useLabels();
   const teams = useAct(act);
   const start = useAct(act);
   const isScreen = !!me?.screen;
@@ -66,22 +72,27 @@ export default function Lobby({ view, act }: { view: RoomView; act: Act }) {
           <h2>Pick your team</h2>
           <div className="teams">
             {(["sun", "tide"] as Team[]).map((t) => (
-              <TeamCard key={t} team={t} view={view} onPick={(a) => teams.run(a)} busy={teams.busy} />
+              <TeamCard key={t} team={t} view={view} act={act} onPick={(a) => teams.run(a)} busy={teams.busy} />
             ))}
           </div>
           <ErrorLine text={teams.error} />
 
-          <div className="row" style={{ marginTop: 16, justifyContent: "space-between" }}>
+          {unassigned.length > 0 && (
+            <div style={{ marginTop: 14 }}>
+              <div className="slot-label">Still choosing</div>
+              {unassigned.map((p) => (
+                <Person key={p.id} p={p} view={view} act={act} />
+              ))}
+            </div>
+          )}
+
+          <div className="row" style={{ marginTop: 12, justifyContent: "space-between" }}>
             <div className="muted" style={{ fontSize: 14 }}>
-              {unassigned.length > 0 ? (
-                <>Still choosing: {unassigned.map((p) => p.name).join(", ")}</>
-              ) : (
-                <>Everyone has a team.</>
-              )}
+              {unassigned.length === 0 && <>Everyone has a team.</>}
               {screens.length > 0 && (
                 <>
                   {" "}
-                  · <Monitor size={14} style={{ verticalAlign: "-2px" }} /> {screens.length} TV screen
+                  <Monitor size={14} style={{ verticalAlign: "-2px" }} /> {screens.length} TV screen
                   {screens.length > 1 ? "s" : ""}
                 </>
               )}
@@ -126,7 +137,7 @@ export default function Lobby({ view, act }: { view: RoomView; act: Act }) {
                 <button className="btn" onClick={() => start.run({ type: "shuffleTeams" })} disabled={start.busy}>
                   <Shuffle weight="bold" /> Shuffle teams
                 </button>
-                <div className="hint-text">Puts everyone on random teams and picks captains.</div>
+                <div className="hint-text">Puts everyone on random teams and picks Clue Givers.</div>
               </div>
             </div>
           </div>
@@ -135,20 +146,51 @@ export default function Lobby({ view, act }: { view: RoomView; act: Act }) {
         {view.wins.sun + view.wins.tide > 0 && (
           <div className="panel row">
             <strong>Games won this session:</strong>
-            <span className="chip sun" style={{ padding: "4px 10px", borderRadius: 999 }}>
-              Sun {view.wins.sun}
+            <span className="chip sun">
+              {L.sun} {view.wins.sun}
             </span>
-            <span className="chip tide" style={{ padding: "4px 10px", borderRadius: 999 }}>
-              Tide {view.wins.tide}
+            <span className="chip tide">
+              {L.tide} {view.wins.tide}
             </span>
           </div>
         )}
       </div>
 
       <div className="stack">
-        <Settings view={view} act={act} readOnly={isScreen} />
+        <SettingsSummary view={view} openSettings={openSettings} />
         <ScreenToggle act={act} on={isScreen} />
       </div>
+    </div>
+  );
+}
+
+function SettingsSummary({ view, openSettings }: { view: RoomView; openSettings: () => void }) {
+  const s = view.settings;
+  const amHost = view.me?.id === view.hostId;
+  const host = view.players.find((p) => p.id === view.hostId);
+  const pack = s.pack === "custom" ? `Our own words (${s.customWords.length})` : WORD_PACKS[s.pack].label;
+  return (
+    <div className="panel">
+      <h2>Game settings</h2>
+      <dl className="summary">
+        <dt>Word list</dt>
+        <dd>{pack}</dd>
+        <dt>Timer</dt>
+        <dd>{TIMER_LABELS[s.timer] ?? `${s.timer} seconds`}</dd>
+        <dt>Team colors</dt>
+        <dd>{s.colors === "redblue" ? "Red & Blue" : "Sun & Tide"}</dd>
+        <dt>Board</dt>
+        <dd>{s.layout === "flow" ? "Packed rows" : "Grid"}</dd>
+      </dl>
+      {amHost ? (
+        <button className="btn" onClick={openSettings}>
+          <GearSix weight="bold" /> Change settings
+        </button>
+      ) : (
+        <div className="hint-text">
+          <Crown size={14} weight="fill" style={{ verticalAlign: "-2px" }} /> {host?.name ?? "The room head"} can change these.
+        </div>
+      )}
     </div>
   );
 }
@@ -156,14 +198,17 @@ export default function Lobby({ view, act }: { view: RoomView; act: Act }) {
 function TeamCard({
   team,
   view,
+  act,
   onPick,
   busy,
 }: {
   team: Team;
   view: RoomView;
+  act: Act;
   onPick: (a: Action) => void;
   busy: boolean;
 }) {
+  const L = useLabels();
   const me = view.me;
   const members = view.players.filter((p) => !p.screen && p.team === team);
   const captain = members.find((p) => p.role === "captain");
@@ -175,11 +220,11 @@ function TeamCard({
   return (
     <div className={`team-card ${team}`}>
       <h3>
-        <TeamIcon team={team} size={24} /> {TEAM_LABEL[team]}
+        <TeamIcon team={team} size={24} /> {L[team]}
       </h3>
 
-      <div className="slot-label">Captain (gives the hints)</div>
-      {captain ? <Person p={captain} me={me} captain /> : <div className="muted">No captain yet</div>}
+      <div className="slot-label">Clue Giver (gives the clues)</div>
+      {captain ? <Person p={captain} view={view} act={act} /> : <div className="muted">No Clue Giver yet</div>}
       {canAct && !amCaptain && (
         <button
           className={`btn small ${team}`}
@@ -187,14 +232,14 @@ function TeamCard({
           disabled={busy}
           onClick={() => onPick({ type: "setTeam", team, role: "captain" })}
         >
-          <Crown weight="fill" /> {captain ? `Take over as ${TEAM_LABEL[team]} captain` : `Be ${TEAM_LABEL[team]}'s captain`}
+          <ChatCircleText weight="fill" /> {captain ? `Take over as ${L[team]} Clue Giver` : `Be ${L[team]}'s Clue Giver`}
         </button>
       )}
 
       <div className="slot-label">Crew (guesses the words)</div>
       {crew.length === 0 && <div className="muted">Nobody yet</div>}
       {crew.map((p) => (
-        <Person key={p.id} p={p} me={me} />
+        <Person key={p.id} p={p} view={view} act={act} />
       ))}
       {canAct && !amCrew && (
         <button
@@ -203,31 +248,73 @@ function TeamCard({
           disabled={busy}
           onClick={() => onPick({ type: "setTeam", team, role: "crew" })}
         >
-          <UserPlus weight="bold" /> Join {TEAM_LABEL[team]}&apos;s crew
+          <UserPlus weight="bold" /> Join {L[team]}&apos;s crew
         </button>
       )}
     </div>
   );
 }
 
-export function Person({ p, me, captain }: { p: PublicPlayer; me: PublicPlayer | null; captain?: boolean }) {
+/** One name in a player list: room head crown, Clue Giver icon, offline mark, and remove for the room head. */
+export function Person({ p, view, act }: { p: PublicPlayer; view: RoomView; act: Act }) {
+  const [confirming, setConfirming] = useState(false);
+  const k = useAct(act);
+  const me = view.me;
+  const amHost = !!me && me.id === view.hostId;
+  const isHost = p.id === view.hostId;
+  const isGiver = !!p.team && p.role === "captain";
   return (
-    <div className="person">
-      {captain ? <Crown size={18} weight="fill" /> : <User size={18} />}
-      <span>{p.name}</span>
-      {me?.id === p.id && <span className="you">you</span>}
-    </div>
+    <>
+      <div className="person">
+        {isGiver ? (
+          <ChatCircleText size={18} weight="fill" className={`ink-${p.team}`} aria-label="Clue Giver" />
+        ) : (
+          <User size={18} />
+        )}
+        <span className="pname">{p.name}</span>
+        {isHost && (
+          <span className="tag gold" title="Room head: changes settings and can remove players">
+            <Crown size={12} weight="fill" /> Head
+          </span>
+        )}
+        {me?.id === p.id && <span className="you">you</span>}
+        {!p.online && <span className="offline">offline</span>}
+        {amHost && me!.id !== p.id && (
+          <button className="kick" aria-label={`Remove ${p.name}`} title={`Remove ${p.name}`} onClick={() => setConfirming(true)}>
+            <X size={16} weight="bold" />
+          </button>
+        )}
+      </div>
+      {confirming && (
+        <div className="confirm">
+          <span>Remove {p.name} from the room? They can rejoin with the room code.</span>
+          <div className="row">
+            <button className="btn small danger" disabled={k.busy} onClick={() => k.run({ type: "kick", id: p.id })}>
+              <X weight="bold" /> Remove
+            </button>
+            <button className="btn small" onClick={() => setConfirming(false)}>
+              <ArrowUUpLeft weight="bold" /> Keep them
+            </button>
+          </div>
+          <ErrorLine text={k.error} />
+        </div>
+      )}
+    </>
   );
 }
 
-function Settings({ view, act, readOnly }: { view: RoomView; act: Act; readOnly: boolean }) {
+/** The room head's settings: word list, timer, team colors and board style. */
+export function SettingsPanel({ view, act }: { view: RoomView; act: Act }) {
   const s = view.settings;
   const settings = useAct(act);
   const [draft, setDraft] = useState(s.customWords.join("\n"));
   const [saved, setSaved] = useState(false);
+  const inGame = !!view.game && view.game.phase !== "over";
 
-  // Keep the box in step when someone else saves a list.
-  useEffect(() => setDraft(s.customWords.join("\n")), [s.customWords]);
+  // Keep the box in step when the saved list really changes; every check-in brings
+  // a fresh copy of the same list, which must not wipe what the room head is typing.
+  const savedWords = s.customWords.join("\n");
+  useEffect(() => setDraft(savedWords), [savedWords]);
 
   const draftWords = parseCustomWords(draft);
   const changed = draftWords.join("\n") !== s.customWords.join("\n");
@@ -239,13 +326,60 @@ function Settings({ view, act, readOnly }: { view: RoomView; act: Act; readOnly:
   }
 
   return (
-    <div className="panel">
-      <h2>Game settings</h2>
-      <p className="hint-text" style={{ marginTop: -6 }}>
-        Anyone in the room can change these between games.
-      </p>
+    <div>
+      <div className="slot-label" style={{ marginTop: 0 }}>
+        <Timer size={14} style={{ verticalAlign: "-2px" }} /> Turn timer
+      </div>
+      <select
+        id="set-timer"
+        className="input"
+        value={s.timer}
+        disabled={settings.busy}
+        onChange={(e) => settings.run({ type: "settings", timer: Number(e.target.value) })}
+      >
+        {Object.entries(TIMER_LABELS).map(([v, label]) => (
+          <option key={v} value={v}>
+            {label}
+          </option>
+        ))}
+      </select>
+      <div className="hint-text">
+        {s.timer
+          ? "When time runs out, everyone hears a chime and sees an alert. Nothing else happens; the turn carries on."
+          : "Take as long as you like."}
+        {inGame && " Changes start the clock over right away."}
+      </div>
 
-      <div className="slot-label">Word list</div>
+      <div className="slot-label" style={{ marginTop: 18 }}>
+        Team colors
+      </div>
+      <div className="seg" role="group" aria-label="Team colors">
+        <button aria-pressed={s.colors === "redblue"} onClick={() => settings.run({ type: "settings", colors: "redblue" })}>
+          <span className="swatch" style={{ background: "#e5484d" }} />
+          <span className="swatch" style={{ background: "#3b74f0" }} /> Red &amp; Blue
+        </button>
+        <button aria-pressed={s.colors === "suntide"} onClick={() => settings.run({ type: "settings", colors: "suntide" })}>
+          <span className="swatch" style={{ background: "#f2a03d" }} />
+          <span className="swatch" style={{ background: "#2bb3a8" }} /> Sun &amp; Tide
+        </button>
+      </div>
+
+      <div className="slot-label" style={{ marginTop: 18 }}>
+        Board
+      </div>
+      <div className="seg" role="group" aria-label="Board style">
+        <button aria-pressed={s.layout === "grid"} onClick={() => settings.run({ type: "settings", layout: "grid" })}>
+          <GridFour weight="bold" /> Grid
+        </button>
+        <button aria-pressed={s.layout === "flow"} onClick={() => settings.run({ type: "settings", layout: "flow" })}>
+          <Rows weight="bold" /> Packed rows
+        </button>
+      </div>
+      <div className="hint-text">Packed rows lets short words share a line, so the board takes less room on phones.</div>
+
+      <div className="slot-label" style={{ marginTop: 18 }}>
+        Word list {inGame && <span style={{ textTransform: "none", letterSpacing: 0 }}>(used from the next game)</span>}
+      </div>
       <div className="packs">
         {(Object.keys(WORD_PACKS) as Exclude<PackId, "custom">[]).map((id) => (
           <label key={id} className={`pack ${s.pack === id ? "on" : ""}`}>
@@ -253,7 +387,7 @@ function Settings({ view, act, readOnly }: { view: RoomView; act: Act; readOnly:
               type="radio"
               name="pack"
               checked={s.pack === id}
-              disabled={readOnly || settings.busy}
+              disabled={settings.busy}
               onChange={() => settings.run({ type: "settings", pack: id })}
             />
             <span>
@@ -269,7 +403,7 @@ function Settings({ view, act, readOnly }: { view: RoomView; act: Act; readOnly:
             type="radio"
             name="pack"
             checked={s.pack === "custom"}
-            disabled={readOnly || settings.busy}
+            disabled={settings.busy}
             onChange={() => settings.run({ type: "settings", pack: "custom" })}
           />
           <span>
@@ -284,10 +418,10 @@ function Settings({ view, act, readOnly }: { view: RoomView; act: Act; readOnly:
       {s.pack === "custom" && (
         <div style={{ marginTop: 12 }}>
           <textarea
+            id="set-words"
             className="input"
             rows={7}
             value={draft}
-            readOnly={readOnly}
             onChange={(e) => setDraft(e.target.value)}
             placeholder={"One word per line, or separated by commas\nPANCAKE\nCAMP\nPASTOR…"}
           />
@@ -296,38 +430,15 @@ function Settings({ view, act, readOnly }: { view: RoomView; act: Act; readOnly:
               {draftWords.length} word{draftWords.length === 1 ? "" : "s"}
               {draftWords.length < 25 && ` · ${25 - draftWords.length} more needed`}
             </span>
-            {!readOnly && (
-              <span className="row">
-                {saved && !changed && <span className="ok">Saved</span>}
-                <button className="btn small primary" disabled={!changed || settings.busy} onClick={saveWords}>
-                  Save these words
-                </button>
-              </span>
-            )}
+            <span className="row">
+              {saved && !changed && <span className="ok">Saved</span>}
+              <button className="btn small primary" disabled={!changed || settings.busy} onClick={saveWords}>
+                <FloppyDisk weight="bold" /> Save these words
+              </button>
+            </span>
           </div>
         </div>
       )}
-
-      <div className="slot-label" style={{ marginTop: 18 }}>
-        <Timer size={14} style={{ verticalAlign: "-2px" }} /> Turn timer
-      </div>
-      <select
-        className="input"
-        value={s.timer}
-        disabled={readOnly || settings.busy}
-        onChange={(e) => settings.run({ type: "settings", timer: Number(e.target.value) })}
-      >
-        {Object.entries(TIMER_LABELS).map(([v, label]) => (
-          <option key={v} value={v}>
-            {label}
-          </option>
-        ))}
-      </select>
-      <div className="hint-text">
-        {s.timer
-          ? "Captains get this long to give a hint, and crews get this long to guess. When time runs out, the turn passes."
-          : "Take as long as you like."}
-      </div>
       <ErrorLine text={settings.error} />
     </div>
   );

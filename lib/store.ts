@@ -1,6 +1,6 @@
 import { Redis } from "@upstash/redis";
 import type { Room } from "./types";
-import { GameError } from "./game";
+import { GameError, type Seen } from "./game";
 
 // The Upstash integration on Vercel sets KV_* (older) or UPSTASH_REDIS_REST_* names.
 const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
@@ -50,6 +50,27 @@ export async function claimRoom(room: Room): Promise<boolean> {
   if (await loadRoom(room.code)) return false;
   await saveRoom(room);
   return true;
+}
+
+// Who's connected lives beside the room, so a check-in never bumps the room's version.
+const seenKey = (code: string) => `clueline:seen:${code}`;
+const memSeen = ((g as unknown as { __cluelineSeen?: Map<string, Seen> }).__cluelineSeen ??= new Map());
+
+/** Record that this player's screen checked in, and return everyone's last check-in. */
+export async function touchSeen(code: string, pid: string | null, now: number): Promise<Seen> {
+  requireStorage();
+  if (redis) {
+    if (pid) {
+      await redis.hset(seenKey(code), { [pid]: now });
+      await redis.expire(seenKey(code), ROOM_TTL_SECONDS);
+    }
+    const all = (await redis.hgetall<Record<string, number>>(seenKey(code))) ?? {};
+    return Object.fromEntries(Object.entries(all).map(([k, v]) => [k, Number(v)]));
+  }
+  const seen = memSeen.get(code) ?? {};
+  if (pid) seen[pid] = now;
+  memSeen.set(code, seen);
+  return { ...seen };
 }
 
 /** Run fn while holding this room's lock, so two taps at once can't overwrite each other. */
