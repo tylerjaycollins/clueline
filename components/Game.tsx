@@ -349,7 +349,7 @@ function ActionPanel({ view, act }: { view: RoomView; act: Act }) {
     <div>
       <div className="confirm-strip" style={{ justifyContent: "space-between" }}>
         <span>Tap a word to vote for it or guess it. Votes show your crew what you&apos;re thinking.</span>
-        {g.guessedThisTurn > 0 && (
+        {(
           <span style={{ textAlign: "right" }}>
             <button className="btn" onClick={() => pass.run({ type: "pass" })} disabled={pass.busy}>
               <HandPalm weight="bold" /> We&apos;re done guessing

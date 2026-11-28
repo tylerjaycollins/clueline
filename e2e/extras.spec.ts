@@ -182,6 +182,8 @@ test("one device plays every role, with a hand-off screen between roles", async 
   await info.attach("hand-off", { body: await solo.screenshot(), contentType: "image/png" });
   who = await takeOver();
   expect(who).toMatch(/guessers/);
+  // "We're done guessing" is there before any guess.
+  await expect(solo.getByRole("button", { name: /done guessing/ })).toBeVisible();
   await expect(solo.locator('.board .card[class*="key-"]')).toHaveCount(0);
 
   // A blank ends the turn: hand-off to the other team's Clue Giver, who sees the key.

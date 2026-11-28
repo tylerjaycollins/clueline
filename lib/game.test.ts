@@ -256,6 +256,17 @@ describe("word packs", () => {
   });
 });
 
+describe("done guessing", () => {
+  it("the guessing team can end its turn before guessing anything", () => {
+    const { room, p } = started();
+    const team = room.game!.turn;
+    applyAction(room, cap(room, p), { type: "hint", word: "zzz", count: 2 }, 2000);
+    applyAction(room, crew(room, p), { type: "pass" }, 2500);
+    expect(room.game!.turn).not.toBe(team);
+    expect(room.game!.revealed.every((r) => !r)).toBe(true);
+  });
+});
+
 describe("undo", () => {
   it("takes back a wrong guess and everything it caused, one step at a time", () => {
     const { room, p } = started();
