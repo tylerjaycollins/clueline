@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { addPlayer, applyAction, checkHint, createRoom, startProblems, tick, viewFor } from "./game";
 import type { Player, Room, Team } from "./types";
+import { WORD_PACKS } from "./words";
 
 function seeded(seed = 1) {
   return () => {
@@ -160,5 +161,14 @@ describe("rematch", () => {
     expect(room.game!.round).toBe(2);
     expect(p.sunCrew.role).toBe("captain");
     expect(p.sunCap.role).toBe("crew");
+  });
+});
+
+describe("word packs", () => {
+  it("every pack has plenty of words that fit on a card", () => {
+    for (const [id, pack] of Object.entries(WORD_PACKS)) {
+      expect(pack.words.length, id).toBeGreaterThanOrEqual(150);
+      for (const w of pack.words) expect(w.length, `${id}: ${w}`).toBeLessThanOrEqual(12);
+    }
   });
 });

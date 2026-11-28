@@ -7,7 +7,7 @@
   a VIP/host role (like Jackbox) would help with big or rowdy groups. Includes removing a player.
 - **Rename yourself / leave the room** from inside the room (today: clear site data or join with a new name).
 - **Sound + vibration** on your turn and when the timer's under 10 seconds.
-- **More word packs** (e.g. Christmas, sports, movies) and saving a custom list for next time.
+- **More word packs** (e.g. Christmas, sports, movies; Technology and Video Games added 2026-11-27) and saving a custom list for next time.
 - **QR code on the TV screen** that opens the join page with the code filled in.
 
 ## Polish items
@@ -22,6 +22,7 @@
   to 2s when it's not your turn, or move to Upstash's pay-as-you-go.
 
 ## Done (recent)
+- 2026-11-27: Bigger word lists (Everyday 566, Bible 263, Kids 210) and new Technology (158) and Video Games (212) lists. Test checks every list has 150+ words of 12 letters or fewer.
 - 2026-11-26: Public repo github.com/tylerjaycollins/clueline, connected to Vercel: every push to `main` deploys to clue.tylercollins.me; pull requests get preview links (behind Vercel login).
 - 2026-11-26: End-to-end tests on 8 devices (`npm run e2e`, `npm run e2e:live`); all 24 pass live. Simultaneous joins/guesses checked against live Redis. Fixed: TV never showed the winner, dead room links showed the join form, TV words cut off on small phones, tapped cards stuck lifted on touch screens.
 - 2026-11-26: Custom address https://clue.tylercollins.me (Cloudflare CNAME `clue` → Vercel, DNS only, on the personal Cloudflare account). clueline-navy.vercel.app still works too.

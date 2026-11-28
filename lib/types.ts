@@ -2,7 +2,7 @@ export type Team = "sun" | "tide";
 export type Role = "captain" | "crew";
 export type CardKind = Team | "blank" | "trap";
 export type Phase = "hint" | "guess" | "over";
-export type PackId = "everyday" | "bible" | "kids" | "custom";
+export type PackId = "everyday" | "bible" | "technology" | "videogames" | "kids" | "custom";
 /** A hint's number. 0 and "unlimited" both mean the crew may keep guessing. */
 export type HintCount = number | "unlimited";
 
