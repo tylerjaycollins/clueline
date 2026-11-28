@@ -169,6 +169,12 @@ button.card { cursor: pointer; font-family: inherit; }
 .card.key-tide { background: var(--tide-tint); border-color: var(--tide); }
 .card.key-blank { background: var(--blank-tint); border-color: var(--blank); }
 .card.key-trap { background: #3a3a42; color: #fff; border-color: #000; }
+/* Captain's board: full team colors so Sun, Tide and blanks can't be confused at a glance,
+   and cards already guessed fade back so what's left stands out. */
+.board.captain .card.key-sun { background: var(--sun); border-color: var(--sun-strong); color: #2e1a02; }
+.board.captain .card.key-tide { background: var(--tide); border-color: var(--tide-strong); color: #03201d; }
+.board.captain .card.key-blank { background: var(--card); border-color: var(--blank); }
+.board.captain .card.up { opacity: 0.35; }
 
 /* Uncovered cards are solid. */
 .card.up { box-shadow: inset 0 0 0 2px rgba(0, 0, 0, 0.12); }

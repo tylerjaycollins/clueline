@@ -39,7 +39,7 @@ export default function Game({ view, act, now }: { view: RoomView; act: Act; now
       <div>
         <StatusBar g={g} now={now} />
         <HintBar g={g} />
-        <div className="board" role="grid" aria-label="Word board">
+        <div className={`board${isCaptain && g.phase !== "over" ? " captain" : ""}`} role="grid" aria-label="Word board">
           {g.cards.map((c, i) => (
             <Card
               key={i}
