@@ -35,4 +35,6 @@ Without Redis env vars, rooms live in memory (fine for one dev server). On Verce
 - Players are identified by an id + secret kept in `localStorage` (`clueline:CODE`), so a refresh keeps your seat.
 - Turn timer only informs: at zero every screen chimes and shows "Time's up!"; nothing changes in the game.
 - Who's connected: every 10th poll adds `?seen=1`, stored in a Redis hash `clueline:seen:CODE` (not the room, so it never bumps the version). Joining with the name of a player not seen for 30 seconds takes their seat.
-- The room head is `room.hostId` (first to join); older rooms fall back to the earliest player.
+- The room head is `room.hostId` (first to join); older rooms fall back to the earliest player. `room.coHeads` share its powers except naming co-heads.
+- Undo: before each clue, guess or pass, `applyAction` stores the game (without its log, just the log length) and the win count in `room.undo` (last 10). A new game clears it.
+- Pass-the-device: extra seats are ordinary players with `ownerId` set and the owner's secret, so the rules don't change. `Room.tsx` picks which seat to show and puts up a hand-off screen before switching mid-game.

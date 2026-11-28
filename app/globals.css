@@ -343,3 +343,22 @@ dialog.sheet::backdrop { background: rgba(5, 7, 18, 0.7); }
   .turn-banner { font-size: 15px; }
   .hint-bar .word { font-size: 22px; }
 }
+
+/* ---------- Co-heads, undo, pass-the-device ---------- */
+.tag.cohead {
+  display: inline-flex; align-items: center; gap: 3px; font-size: 12px; font-weight: 700;
+  padding: 0 6px; border-radius: 6px; border: 1px solid var(--gold); color: var(--gold);
+}
+.kick.on { color: var(--gold); }
+.kick + .kick { margin-left: 0; }
+.undo-bar { margin-top: 10px; }
+.undo-bar .linkish { text-align: left; }
+.roles { display: grid; gap: 8px; margin-top: 12px; padding-left: 30px; }
+.role.sun span { border-left: 3px solid var(--sun); padding-left: 8px; }
+.role.tide span { border-left: 3px solid var(--tide); padding-left: 8px; }
+.handoff {
+  display: grid; justify-items: center; gap: 12px; text-align: center;
+  max-width: 520px; margin: 40px auto; padding: 32px 20px;
+}
+.handoff h2 { margin: 0; font-size: 26px; text-wrap: balance; }
+.handoff p { margin: 0; max-width: 40ch; }

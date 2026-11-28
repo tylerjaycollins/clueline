@@ -255,3 +255,99 @@ describe("word packs", () => {
     }
   });
 });
+
+describe("undo", () => {
+  it("takes back a wrong guess and everything it caused, one step at a time", () => {
+    const { room, p } = started();
+    const team = room.game!.turn;
+    applyAction(room, cap(room, p), { type: "hint", word: "zzz", count: 2 }, 2000);
+    const b = find(room, "blank");
+    applyAction(room, crew(room, p), { type: "guess", index: b }, 3000);
+    expect(room.game!.turn).not.toBe(team);
+    expect(viewFor(room, p.sunCrew, 3000).undoLabel).toMatch(/picked/);
+    expect(() => applyAction(room, p.sunCrew, { type: "undo" }, 3500)).toThrow(/room head or a co-head/);
+    applyAction(room, p.sunCap, { type: "undo" }, 4000);
+    expect(room.game!.turn).toBe(team);
+    expect(room.game!.revealed[b]).toBe(false);
+    expect(room.game!.phase).toBe("guess");
+    expect(room.game!.guessesLeft).toBe(3);
+    expect(room.game!.log.at(-1)!.text).toMatch(/Ann undid: .*picked/);
+    // Undo again: the clue itself is taken back.
+    applyAction(room, p.sunCap, { type: "undo" }, 4500);
+    expect(room.game!.phase).toBe("hint");
+    expect(room.game!.hint).toBeNull();
+    expect(() => applyAction(room, p.sunCap, { type: "undo" }, 5000)).toThrow(/nothing to undo/);
+  });
+
+  it("takes back a 'done guessing' and a game-ending trap, win count included", () => {
+    const { room, p } = started();
+    const team = room.game!.turn;
+    applyAction(room, cap(room, p), { type: "hint", word: "zzz", count: 2 }, 2000);
+    applyAction(room, crew(room, p), { type: "guess", index: find(room, team) }, 2500);
+    applyAction(room, crew(room, p), { type: "pass" }, 3000);
+    applyAction(room, p.sunCap, { type: "undo" }, 3500);
+    expect(room.game!.turn).toBe(team);
+    applyAction(room, crew(room, p), { type: "guess", index: find(room, "trap") }, 4000);
+    expect(room.game!.phase).toBe("over");
+    applyAction(room, p.sunCap, { type: "undo" }, 4500);
+    expect(room.game!.phase).toBe("guess");
+    expect(room.wins).toEqual({ sun: 0, tide: 0 });
+  });
+
+  it("a new game starts a fresh history", () => {
+    const { room, p } = started();
+    applyAction(room, cap(room, p), { type: "hint", word: "zzz", count: 1 }, 2000);
+    applyAction(room, p.sunCap, { type: "lobby" }, 2500);
+    applyAction(room, p.sunCap, { type: "start" }, 3000, seeded(2));
+    expect(viewFor(room, p.sunCap, 3000).undoLabel).toBeNull();
+  });
+});
+
+describe("co-heads", () => {
+  it("the room head names co-heads, who can then change settings and undo", () => {
+    const { room, p } = setup();
+    expect(() => applyAction(room, p.sunCrew, { type: "coHead", id: p.tideCap.id, on: true }, 0)).toThrow(/room head/);
+    applyAction(room, p.sunCap, { type: "coHead", id: p.sunCrew.id, on: true }, 0);
+    applyAction(room, p.sunCrew, { type: "settings", timer: 60 }, 0);
+    expect(room.settings.timer).toBe(60);
+    expect(() => applyAction(room, p.sunCrew, { type: "coHead", id: p.tideCap.id, on: true }, 0)).toThrow(/room head/);
+    expect(() => applyAction(room, p.sunCrew, { type: "kick", id: p.sunCap.id }, 0)).toThrow(/can.t be removed/);
+    applyAction(room, p.sunCap, { type: "coHead", id: p.sunCrew.id, on: false }, 0);
+    expect(() => applyAction(room, p.sunCrew, { type: "settings", timer: 0 }, 0)).toThrow(/room head/);
+  });
+});
+
+describe("one device, several roles", () => {
+  it("one player can hold every seat and play a whole game", () => {
+    const room = createRoom("ABCD", 0);
+    const me = addPlayer(room, "Solo", { id: "solo", secret: "s", now: 0 });
+    applyAction(room, me, { type: "setTeam", team: "sun", role: "captain" }, 0);
+    for (const [team, role] of [["sun", "crew"], ["tide", "captain"], ["tide", "crew"]] as const) {
+      applyAction(room, me, { type: "addSeat", team, role }, 0);
+    }
+    expect(room.players).toHaveLength(4);
+    expect(room.players.filter((x) => x.ownerId === "solo").every((x) => x.secret === "s")).toBe(true);
+    expect(startProblems(room)).toEqual([]);
+    applyAction(room, me, { type: "start" }, 1000, seeded(4));
+    const seat = (team: Team, role: "captain" | "crew") => room.players.find((x) => x.team === team && x.role === role)!;
+    const t = room.game!.turn;
+    applyAction(room, seat(t, "captain"), { type: "hint", word: "zzz", count: 1 }, 2000);
+    applyAction(room, seat(t, "crew"), { type: "guess", index: find(room, t) }, 3000);
+    expect(room.game!.guessedThisTurn).toBe(1);
+    // A seat acting still has its owner's head powers, and only Clue Giver seats see the key.
+    applyAction(room, seat(t, "crew"), { type: "undo" }, 3500);
+    expect(viewFor(room, seat("tide", "crew"), 0).game!.cards.every((c) => c.kind === null || c.revealed)).toBe(true);
+    expect(viewFor(room, seat("tide", "captain"), 0).game!.cards.every((c) => c.kind !== null)).toBe(true);
+    // Removing the device's player removes its seats too; seats never become room head.
+    expect(viewFor(room, null, 0).hostId).toBe("solo");
+  });
+
+  it("can't add a second Clue Giver for a team, and removing the owner removes the seats", () => {
+    const { room, p } = setup();
+    expect(() => applyAction(room, p.sunCrew, { type: "addSeat", team: "sun", role: "captain" }, 0)).toThrow(/already has/);
+    applyAction(room, p.tideCrew, { type: "addSeat", team: "sun", role: "crew" }, 0);
+    expect(room.players).toHaveLength(5);
+    applyAction(room, p.sunCap, { type: "kick", id: p.tideCrew.id }, 0);
+    expect(room.players).toHaveLength(3);
+  });
+});

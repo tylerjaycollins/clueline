@@ -7,6 +7,7 @@ import type { CardKind, Colors, Team } from "@/lib/types";
 /** The room's team colors; every team name and icon reads it. */
 export const ColorsContext = createContext<Colors>("redblue");
 export const useLabels = (): Record<Team, string> => COLOR_NAMES[useContext(ColorsContext)];
+export const COLOR_LABELS = COLOR_NAMES;
 
 export type Session = { playerId: string; secret: string };
 

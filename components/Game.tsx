@@ -12,6 +12,7 @@ import {
   Trophy,
   UserPlus,
   Users,
+  X,
 } from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CardView, GameView, RoomView, Team } from "@/lib/types";
@@ -97,6 +98,7 @@ export default function Game({ view, act, now }: { view: RoomView; act: Act; now
             <ActionPanel view={view} act={act} />
           </div>
         )}
+        {!isScreen && <UndoBar view={view} act={act} />}
         {!isScreen && (
           <button className="btn full side-toggle" onClick={() => setShowSide(!showSide)} aria-expanded={showSide}>
             <Users weight="bold" /> {showSide ? "Hide players and game log" : "Players and game log"}
@@ -547,6 +549,41 @@ function LeaveGame({ act }: { act: Act }) {
         </button>
       </div>
       <ErrorLine text={r.error} />
+    </div>
+  );
+}
+
+/** Heads can take back the last clue, guess or "done guessing", one step at a time. */
+function UndoBar({ view, act }: { view: RoomView; act: Act }) {
+  const [confirming, setConfirming] = useState(false);
+  const u = useAct(act);
+  const person = view.me?.ownerId ?? view.me?.id;
+  const amHead = !!person && (person === view.hostId || view.coHeads.includes(person));
+  const label = view.undoLabel;
+  useEffect(() => setConfirming(false), [label]);
+  if (!amHead || !label) return null;
+  return (
+    <div className="undo-bar">
+      {confirming ? (
+        <div className="confirm">
+          <span>
+            Take back: <strong>{label}</strong> Cards, turns and scores go back to how they were.
+          </span>
+          <div className="row">
+            <button className="btn small danger" disabled={u.busy} onClick={() => u.run({ type: "undo" })}>
+              <ArrowCounterClockwise weight="bold" /> Yes, undo it
+            </button>
+            <button className="btn small" onClick={() => setConfirming(false)}>
+              <X weight="bold" /> Keep it
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button className="linkish" onClick={() => setConfirming(true)}>
+          <ArrowCounterClockwise /> Undo: {label}
+        </button>
+      )}
+      <ErrorLine text={u.error} />
     </div>
   );
 }

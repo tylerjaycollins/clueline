@@ -38,7 +38,8 @@ export default function Home() {
     setCreateError("");
     setBusy("create");
     try {
-      enter(await postJSON<Joined>("/api/rooms", { name }));
+      // A typed code is used for the new room; otherwise the server picks one.
+      enter(await postJSON<Joined>("/api/rooms", { name, code: code.length === 4 ? code : "" }));
     } catch (err) {
       setCreateError((err as Error).message);
       setBusy(null);
@@ -79,7 +80,7 @@ export default function Home() {
             autoCapitalize="characters"
             autoComplete="off"
           />
-          <div className="hint-text">The 4 letters on the host&apos;s screen.</div>
+          <div className="hint-text">The 4 letters on the host&apos;s screen. Starting a room? Type your own 4 letters here, or leave it blank.</div>
         </label>
         <button className="btn primary big full" disabled={code.length !== 4 || !name.trim() || !!busy}>
           <ArrowRight weight="bold" /> {busy === "join" ? "Joining…" : "Join the game"}
@@ -93,10 +94,10 @@ export default function Home() {
         <div className="divider">or</div>
 
         <button type="button" className="btn big full" onClick={create} disabled={!name.trim() || !!busy}>
-          <Plus weight="bold" /> {busy === "create" ? "Making a room…" : "Start a new room"}
+          <Plus weight="bold" /> {busy === "create" ? "Making a room…" : code.length === 4 ? `Start a new room called ${code}` : "Start a new room"}
         </button>
         <div className="hint-text" style={{ textAlign: "center" }}>
-          You&apos;ll get a code to share with everyone else.
+          {code.length === 4 ? "Everyone joins with your code." : "You'll get a code to share with everyone else."}
         </div>
         {createError && (
           <div className="error">

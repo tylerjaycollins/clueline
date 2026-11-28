@@ -1,11 +1,12 @@
 "use client";
-import { ArrowRight, Check, Copy, Crown, GearSix, House, Monitor, Notepad, WarningCircle, X } from "@phosphor-icons/react";
+import { ArrowRight, Check, Copy, Crown, DeviceMobile, Eye, GearSix, House, Monitor, Notepad, WarningCircle, X } from "@phosphor-icons/react";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Action, RoomView } from "@/lib/types";
 import {
   clearSession,
   ColorsContext,
+  COLOR_LABELS,
   loadNotes,
   loadSession,
   postJSON,
@@ -31,6 +32,10 @@ export default function Room({ code }: { code: string }) {
   const [removed, setRemoved] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const pollCount = useRef(0);
+  // Pass-the-device play: which of this device's seats is showing (null = the device's own player),
+  // and a seat waiting for the device to be handed over.
+  const seatRef = useRef<string | null>(null);
+  const [handoff, setHandoff] = useState<string | null>(null);
   const versionRef = useRef<number | null>(null);
   const offsetRef = useRef(0);
   // Which seat the current polling loop belongs to; replies for an older seat are ignored.
@@ -46,7 +51,8 @@ export default function Room({ code }: { code: string }) {
 
   const poll = useCallback(async () => {
     if (!session) return; // the join form doesn't need the room
-    const q = new URLSearchParams({ pid: session.playerId, s: session.secret });
+    const seat = seatRef.current;
+    const q = new URLSearchParams({ pid: seat ?? session.playerId, s: session.secret });
     if (versionRef.current !== null) q.set("v", String(versionRef.current));
     if (pollCount.current++ % CHECK_IN_EVERY === 0) q.set("seen", "1");
     try {
@@ -54,7 +60,8 @@ export default function Room({ code }: { code: string }) {
       if (sessionRef.current !== session) return; // we joined or left while this was in flight
       if (res.status === 404) return setMissing(true);
       const data = await res.json();
-      if (sessionRef.current !== session) return;
+      // Ignore a reply for a seat the device has since switched away from (it may show a key).
+      if (sessionRef.current !== session || seatRef.current !== seat) return;
       setOffline(false);
       if (data.same) offsetRef.current = data.serverNow - Date.now();
       else if (data.view) apply(data.view);
@@ -92,25 +99,62 @@ export default function Room({ code }: { code: string }) {
     };
   }, [session, poll, code]);
 
+  const showSeat = useCallback(
+    (id: string | null) => {
+      seatRef.current = id;
+      versionRef.current = null; // fetch that seat's own view
+      setHandoff(null);
+      poll();
+    },
+    [poll],
+  );
+
+  // Pick which seat this device shows: the one whose turn it is, else a guesser (never a Clue
+  // Giver's key by default). Switching mid-game waits on a hand-off screen.
+  useEffect(() => {
+    if (!session || !view?.me) return;
+    const owner = session.playerId;
+    const mine = view.players.filter((p) => p.id === owner || p.ownerId === owner);
+    const active = seatRef.current ?? owner;
+    const g = view.game;
+    let want = owner;
+    if (mine.length > 1 && g && g.phase !== "over") {
+      const role = g.phase === "hint" ? "captain" : "crew";
+      const cur = mine.find((p) => p.id === active);
+      want = (
+        mine.find((p) => p.team === g.turn && p.role === role) ??
+        (cur?.role === "crew" ? cur : undefined) ??
+        mine.find((p) => p.id === owner && p.role !== "captain") ??
+        mine.find((p) => p.role === "crew") ??
+        mine.find((p) => p.id === owner)!
+      ).id;
+    }
+    if (want === active) return setHandoff(null);
+    if (!g || g.phase === "over") return showSeat(want === owner ? null : want);
+    setHandoff(want);
+  }, [session, view, showSeat]);
+
   // If our saved seat no longer exists (room was recreated), drop it and show the join form.
   useEffect(() => {
+    if (session && view && !view.me && seatRef.current) return showSeat(null); // an extra seat was removed
     if (session && view && !view.me) {
       setRemoved(true);
       clearSession(code);
       setSession(null);
     }
-  }, [session, view, code]);
+  }, [session, view, code, showSeat]);
 
   const act: Act = useCallback(
     async (action) => {
       if (!session) return "Join the room first.";
       try {
+        const seat = seatRef.current;
         const data = await postJSON<{ view: RoomView }>(`/api/rooms/${code}/action`, {
-          pid: session.playerId,
+          pid: seat ?? session.playerId,
           s: session.secret,
           action,
         });
-        apply(data.view);
+        if (seatRef.current === seat) apply(data.view);
         return null;
       } catch (err) {
         return (err as Error).message;
@@ -157,23 +201,31 @@ export default function Room({ code }: { code: string }) {
   const isScreen = !!view.me?.screen;
   const now = () => Date.now() + offsetRef.current;
 
-  const amHost = !!view.me && view.me.id === view.hostId;
+  const person = view.me?.ownerId ?? view.me?.id;
+  const amHead = !!person && (person === view.hostId || view.coHeads.includes(person));
+  const handoffSeat = handoff ? view.players.find((p) => p.id === handoff) : null;
 
   return (
     <ColorsContext.Provider value={view.settings.colors}>
     <main className={`wrap colors-${view.settings.colors} ${isScreen ? "tv" : ""}`}>
-      <TopBar view={view} onSettings={amHost ? () => setSettingsOpen(true) : undefined} />
+      <TopBar view={view} onSettings={amHead ? () => setSettingsOpen(true) : undefined} />
       {offline && (
         <div className="error" style={{ marginBottom: 12 }}>
           <WarningCircle size={18} /> Lost connection. Trying again…
         </div>
       )}
-      {view.game ? (
+      {handoffSeat?.team ? (
+        <Handoff
+          who={`${COLOR_LABELS[view.settings.colors][handoffSeat.team]} ${handoffSeat.role === "captain" ? "Clue Giver" : "guessers"}`}
+          giver={handoffSeat.role === "captain"}
+          onReady={() => showSeat(handoffSeat.id === session?.playerId ? null : handoffSeat.id)}
+        />
+      ) : view.game ? (
         <Game view={view} act={act} now={now} />
       ) : (
         <Lobby view={view} act={act} openSettings={() => setSettingsOpen(true)} />
       )}
-      {amHost && settingsOpen && (
+      {amHead && settingsOpen && (
         <SettingsDialog onClose={() => setSettingsOpen(false)}>
           <SettingsPanel view={view} act={act} />
         </SettingsDialog>
@@ -306,7 +358,7 @@ function SettingsDialog({ onClose, children }: { onClose: () => void; children: 
           <X size={18} weight="bold" />
         </button>
       </div>
-      <p className="hint-text" style={{ marginTop: -4 }}>Only you, the room head, can change these. They apply for everyone right away.</p>
+      <p className="hint-text" style={{ marginTop: -4 }}>Only the room head and co-heads can change these. They apply for everyone right away.</p>
       {children}
     </dialog>
   );
@@ -347,5 +399,21 @@ function Notes({ code }: { code: string }) {
         {text.trim() && !open && <span className="dot-badge" />}
       </button>
     </>
+  );
+}
+
+/** Pass-the-device: covers the screen until the next role has the device in hand. */
+function Handoff({ who, giver, onReady }: { who: string; giver: boolean; onReady: () => void }) {
+  return (
+    <div className="handoff panel" role="dialog" aria-label={`Hand the device to the ${who}`}>
+      <DeviceMobile size={48} weight="duotone" />
+      <h2>It&apos;s time for the {who}</h2>
+      <p className="muted">
+        Hand this device to the {who}.{giver && " Everyone else, look away: the next screen shows the secret colors."}
+      </p>
+      <button className="btn primary big" onClick={onReady}>
+        <Eye weight="bold" /> Ready, show the screen
+      </button>
+    </div>
   );
 }

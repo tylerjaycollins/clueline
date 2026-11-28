@@ -4,13 +4,13 @@ import type { Player, Room } from "./types";
 
 // No I or O: they look like 1 and 0 when read off a TV across the room.
 const LETTERS = "ABCDEFGHJKLMNPQRSTUVWXYZ";
-const BLOCKED = /^(FUCK|SHIT|CUNT|DAMN|HELL|DICK|COCK|SLUT|PISS|TWAT|FAGS?|NAZI|KKKK|POOP|BUTT|BOOB|ANUS|PUSS|SEXY|SEXX|DUMB|HATE|KILL|DEAD|RAPE)$/;
+export const BLOCKED_CODE = /^(FUCK|SHIT|CUNT|DAMN|HELL|DICK|COCK|SLUT|PISS|TWAT|FAGS?|NAZI|KKKK|POOP|BUTT|BOOB|ANUS|PUSS|SEXY|SEXX|DUMB|HATE|KILL|DEAD|RAPE)$/;
 
 export function randomCode(): string {
   for (;;) {
     const bytes = crypto.getRandomValues(new Uint8Array(4));
     const code = Array.from(bytes, (b) => LETTERS[b % LETTERS.length]).join("");
-    if (!BLOCKED.test(code)) return code;
+    if (!BLOCKED_CODE.test(code)) return code;
   }
 }
 

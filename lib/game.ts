@@ -82,7 +82,7 @@ export const HOST_AWAY_MS = 120_000;
 export function hostOf(room: Room, seen?: Seen, now = 0): string | null {
   const here = (id: string) => !seen || now - (seen[id] ?? 0) < HOST_AWAY_MS;
   if (room.hostId && room.players.some((p) => p.id === room.hostId) && here(room.hostId)) return room.hostId;
-  const people = room.players.filter((p) => !p.screen);
+  const people = room.players.filter((p) => !p.screen && !p.ownerId);
   const pool = people.filter((p) => here(p.id));
   return (pool.length ? pool : people.length ? people : room.players).reduce<Player | null>(
     (a, p) => (!a || p.joinedAt < a.joinedAt ? p : a),
@@ -91,6 +91,19 @@ export function hostOf(room: Room, seen?: Seen, now = 0): string | null {
 }
 
 const isOnline = (seen: Seen, id: string, now: number) => now - (seen[id] ?? 0) < ONLINE_MS;
+
+/** The room head or a co-head: may change settings, remove players and undo. */
+export function isHead(room: Room, id: string, seen?: Seen, now = 0): boolean {
+  return hostOf(room, seen, now) === id || (room.coHeads ?? []).includes(id);
+}
+
+/** Extra seats a device holds (pass-the-device play) are players owned by that device's player. */
+export const seatsOf = (room: Room, ownerId: string) => room.players.filter((p) => p.ownerId === ownerId);
+
+const ROLE_WORDS = { captain: "Clue Giver", crew: "guesser" } as const;
+
+/** How many steps the heads can undo. */
+export const UNDO_STEPS = 10;
 
 /**
  * Add a player. Typing the name of someone who's in the room but not connected takes
@@ -119,7 +132,7 @@ export function addPlayer(
     return screen;
   }
   const name = cleanName(rawName);
-  const same = room.players.find((p) => !p.screen && p.name.toLowerCase() === name.toLowerCase());
+  const same = room.players.find((p) => !p.screen && !p.ownerId && p.name.toLowerCase() === name.toLowerCase());
   if (same) {
     if (isOnline(opts.seen ?? {}, same.id, opts.now)) {
       throw new GameError(`Someone named ${same.name} is already playing. Add a letter or nickname, like "${same.name} C".`);
@@ -265,6 +278,9 @@ export function checkHint(game: Game, rawWord: string, count: HintCount): string
   return word;
 }
 
+/** Steps that change the board or turn; the heads can take them back. */
+const UNDOABLE = new Set<Action["type"]>(["hint", "guess", "pass"]);
+
 export function applyAction(
   room: Room,
   me: Player,
@@ -273,12 +289,100 @@ export function applyAction(
   rng: Rng = Math.random,
   seen?: Seen,
 ) {
-  const requireHost = (what: string) => {
-    // The person acting is connected by definition.
-    const host = hostOf(room, seen && { ...seen, [me.id]: now }, now);
-    if (host !== me.id) throw new GameError(`Only the room head can ${what}.`);
-    room.hostId = host; // the crown may have just passed to them
+  // An extra seat on a device acts with its owner's head powers.
+  const person = (me.ownerId && room.players.find((p) => p.id === me.ownerId)) || me;
+  const headSeen = seen && { ...seen, [person.id]: now }; // the person acting is connected by definition
+  const requireHead = (what: string) => {
+    if (!isHead(room, person.id, headSeen, now)) throw new GameError(`Only the room head or a co-head can ${what}.`);
+    room.hostId = hostOf(room, headSeen, now); // the crown may have just passed on
   };
+  const g = room.game;
+
+  switch (action.type) {
+    case "coHead": {
+      if (hostOf(room, headSeen, now) !== person.id) throw new GameError("Only the room head can name co-heads.");
+      room.hostId = person.id;
+      const target = room.players.find((p) => p.id === action.id && !p.screen && !p.ownerId);
+      if (!target) throw new GameError("That player isn't in the room.");
+      if (target.id === person.id) throw new GameError("You're already the room head.");
+      const list = (room.coHeads ?? []).filter((id) => id !== target.id);
+      room.coHeads = action.on ? [...list, target.id] : list;
+      return;
+    }
+
+    case "undo": {
+      requireHead("undo");
+      const step = room.undo?.pop();
+      if (!step || !g) throw new GameError("There's nothing to undo.");
+      room.game = { ...step.game, log: g.log.slice(0, step.logLength) };
+      room.wins = step.wins;
+      // A restored step gets a fresh clock rather than one that already ran out.
+      if (room.game.phase !== "over") room.game.turnEndsAt = deadline(room, now);
+      room.game.log.push({ at: now, team: null, kind: "pass", text: `${person.name} undid: ${step.label}` });
+      return;
+    }
+
+    case "addSeat": {
+      if (me.ownerId || me.screen) throw new GameError("Add extra roles from the device's own player.");
+      const { team, role } = action;
+      if (!TEAMS.includes(team) || (role !== "captain" && role !== "crew")) throw new GameError("Unknown role.");
+      if (role === "captain" && captainOf(room, team)) {
+        throw new GameError(`${teamName(room, team)} already has a Clue Giver.`);
+      }
+      if (seatsOf(room, me.id).some((p) => p.team === team && p.role === role) || (me.team === team && me.role === role)) {
+        return; // this device already plays that role
+      }
+      if (room.players.length >= MAX_PLAYERS) throw new GameError("This room is full.");
+      room.players.push({
+        id: `${me.id}-${team}-${role}`,
+        secret: me.secret,
+        name: `${me.name} · ${teamName(room, team)} ${ROLE_WORDS[role]}`,
+        team,
+        role,
+        screen: false,
+        joinedAt: now,
+        ownerId: me.id,
+      });
+      return;
+    }
+
+    case "removeSeat": {
+      const i = room.players.findIndex((p) => p.id === action.id && p.ownerId === person.id);
+      if (i < 0) return;
+      if (g && g.phase !== "over" && room.players[i].role === "captain") {
+        throw new GameError("A Clue Giver stays until this game ends.");
+      }
+      room.players.splice(i, 1);
+      return;
+    }
+  }
+
+  if (!UNDOABLE.has(action.type)) {
+    const before = room.game;
+    playStep(room, me, action, now, rng, requireHead);
+    if (room.game !== before) room.undo = []; // a new game (or the lobby) starts a fresh history
+    return;
+  }
+  // Remember the game as it was, so a head can take this step back.
+  const snapshot = g && (structuredClone({ ...g, log: undefined }) as unknown as Omit<Game, "log">);
+  const logLength = g?.log.length ?? 0;
+  const wins = { ...room.wins };
+  playStep(room, me, action, now, rng, requireHead);
+  if (snapshot && room.game) {
+    const label = room.game.log.at(-1)?.text ?? "the last step";
+    delete (snapshot as Partial<Game>).log;
+    room.undo = [...(room.undo ?? []), { game: snapshot, logLength, wins, label }].slice(-UNDO_STEPS);
+  }
+}
+
+function playStep(
+  room: Room,
+  me: Player,
+  action: Action,
+  now: number,
+  rng: Rng,
+  requireHead: (what: string) => void,
+) {
   const g = room.game;
   const active = !!g && g.phase !== "over";
 
@@ -313,7 +417,7 @@ export function applyAction(
     }
 
     case "settings": {
-      requireHost("change settings");
+      requireHead("change settings");
       room.settings = settingsOf(room);
       if (action.timer !== undefined) {
         if (!TIMER_CHOICES.includes(action.timer)) throw new GameError("Pick a timer from the list.");
@@ -344,19 +448,23 @@ export function applyAction(
     }
 
     case "kick": {
-      requireHost("remove players");
-      if (action.id === me.id) throw new GameError("You can't remove yourself.");
-      const i = room.players.findIndex((p) => p.id === action.id);
-      if (i < 0) return; // already gone
-      room.players.splice(i, 1);
-      if (g?.votes) delete g.votes[action.id];
+      requireHead("remove players");
+      const me0 = me.ownerId ?? me.id;
+      if (action.id === me0) throw new GameError("You can't remove yourself.");
+      if (action.id === room.hostId) throw new GameError("The room head can't be removed.");
+      // Removing a player also removes the extra seats on their device.
+      const gone = new Set([action.id, ...seatsOf(room, action.id).map((p) => p.id)]);
+      room.players = room.players.filter((p) => !gone.has(p.id));
+      room.coHeads = (room.coHeads ?? []).filter((id) => !gone.has(id));
+      if (g?.votes) for (const id of gone) delete g.votes[id];
       return;
     }
 
     case "shuffleTeams": {
       if (active) throw new GameError("Teams can be shuffled between games.");
+      // Extra seats on a device keep the role they were made for.
       const people = shuffle(
-        room.players.filter((p) => !p.screen),
+        room.players.filter((p) => !p.screen && !p.ownerId),
         rng,
       );
       people.forEach((p, i) => {
@@ -378,7 +486,7 @@ export function applyAction(
       if (!g || g.phase !== "over") throw new GameError("Finish this game first.");
       if (action.rotateCaptains) {
         // Empty both Clue Giver seats and go back to the lobby so new ones can step up.
-        room.players.forEach((p) => (p.role = "crew"));
+        room.players.forEach((p) => !p.ownerId && (p.role = "crew"));
         room.game = null;
         return;
       }
@@ -475,8 +583,11 @@ export function viewFor(room: Room, me: Player | null, now: number, seen?: Seen)
     team: p.team,
     role: p.role,
     screen: p.screen,
-    online: p.id === me?.id || isOnline(seen ?? {}, p.id, now),
+    // An extra seat is connected when the device that holds it is.
+    online: [p.id, p.ownerId].some((id) => !!id && (id === me?.id || id === me?.ownerId || isOnline(seen ?? {}, id, now))),
+    ownerId: p.ownerId ?? null,
   });
+  const person = me?.ownerId ?? me?.id;
   let game: GameView | null = null;
   if (g) {
     const seeKey = g.phase === "over" || (!!me && !me.screen && !!me.team && me.role === "captain");
@@ -510,7 +621,9 @@ export function viewFor(room: Room, me: Player | null, now: number, seen?: Seen)
     version: room.version,
     me: me ? publicPlayer(me) : null,
     players: room.players.map(publicPlayer),
-    hostId: hostOf(room, seen && me ? { ...seen, [me.id]: now } : seen, now),
+    hostId: hostOf(room, seen && person ? { ...seen, [person]: now } : seen, now),
+    coHeads: room.coHeads ?? [],
+    undoLabel: (g && room.undo?.at(-1)?.label) || null,
     settings: settingsOf(room),
     game,
     wins: room.wins,

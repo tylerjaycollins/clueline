@@ -22,6 +22,8 @@ export interface Player {
   /** A shared TV/projector view: sees the board, never the key, can't act. */
   screen: boolean;
   joinedAt: number;
+  /** An extra seat on someone else's device (pass-the-device play). Shares that player's secret. */
+  ownerId?: string;
 }
 
 export interface Settings {
@@ -73,10 +75,23 @@ export interface Room {
   players: Player[];
   /** The room head: changes settings and can remove players. First person in. */
   hostId?: string | null;
+  /** Players the room head promoted: same powers, except naming co-heads. */
+  coHeads?: string[];
+  /** Steps the heads can take back, newest last. Cleared when a new game starts. */
+  undo?: UndoStep[];
   settings: Settings;
   /** null while in the lobby. */
   game: Game | null;
   wins: Record<Team, number>;
+}
+
+export interface UndoStep {
+  /** The game as it was before the step, minus its log (kept short: only the log length). */
+  game: Omit<Game, "log">;
+  logLength: number;
+  wins: Record<Team, number>;
+  /** What the step did, e.g. "Ben picked CRAB (a blank)." */
+  label: string;
 }
 
 export type Action =
@@ -84,6 +99,10 @@ export type Action =
   | { type: "setScreen"; screen: boolean }
   | { type: "settings"; timer?: number; pack?: PackId; customWords?: string[]; colors?: Colors; layout?: Layout }
   | { type: "kick"; id: string }
+  | { type: "coHead"; id: string; on: boolean }
+  | { type: "undo" }
+  | { type: "addSeat"; team: Team; role: Role }
+  | { type: "removeSeat"; id: string }
   | { type: "vote"; index: number }
   | { type: "shuffleTeams" }
   | { type: "start" }
@@ -103,6 +122,8 @@ export interface PublicPlayer {
   screen: boolean;
   /** Seen in the last 30 seconds. */
   online: boolean;
+  /** Set when this is an extra seat on another player's device. */
+  ownerId: string | null;
 }
 
 export interface CardView {
@@ -136,6 +157,9 @@ export interface RoomView {
   me: PublicPlayer | null;
   players: PublicPlayer[];
   hostId: string | null;
+  coHeads: string[];
+  /** What the next undo would take back; null when there's nothing to undo. */
+  undoLabel: string | null;
   settings: Settings;
   game: GameView | null;
   wins: Record<Team, number>;

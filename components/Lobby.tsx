@@ -1,6 +1,7 @@
 "use client";
 import {
   ArrowUUpLeft,
+  DeviceMobile,
   ChatCircleText,
   FloppyDisk,
   GridFour,
@@ -158,6 +159,7 @@ export default function Lobby({ view, act, openSettings }: { view: RoomView; act
 
       <div className="stack">
         <SettingsSummary view={view} openSettings={openSettings} />
+        {!isScreen && me && <MultiRole view={view} act={act} />}
         <ScreenToggle act={act} on={isScreen} />
       </div>
     </div>
@@ -166,7 +168,8 @@ export default function Lobby({ view, act, openSettings }: { view: RoomView; act
 
 function SettingsSummary({ view, openSettings }: { view: RoomView; openSettings: () => void }) {
   const s = view.settings;
-  const amHost = view.me?.id === view.hostId;
+  const person = view.me?.ownerId ?? view.me?.id;
+  const amHost = !!person && (person === view.hostId || view.coHeads.includes(person));
   const host = view.players.find((p) => p.id === view.hostId);
   const pack = s.pack === "custom" ? `Our own words (${s.customWords.length})` : WORD_PACKS[s.pack].label;
   return (
@@ -260,8 +263,12 @@ export function Person({ p, view, act }: { p: PublicPlayer; view: RoomView; act:
   const [confirming, setConfirming] = useState(false);
   const k = useAct(act);
   const me = view.me;
-  const amHost = !!me && me.id === view.hostId;
+  const person = me?.ownerId ?? me?.id; // an extra seat acts for its device's player
+  const amHost = !!person && person === view.hostId;
+  const amHead = amHost || (!!person && view.coHeads.includes(person));
   const isHost = p.id === view.hostId;
+  const isCoHead = view.coHeads.includes(p.id);
+  const mine = p.id === person || p.ownerId === person;
   const isGiver = !!p.team && p.role === "captain";
   return (
     <>
@@ -277,9 +284,25 @@ export function Person({ p, view, act }: { p: PublicPlayer; view: RoomView; act:
             <Crown size={12} weight="fill" /> Head
           </span>
         )}
+        {isCoHead && (
+          <span className="tag cohead" title="Co-head: can change settings, remove players and undo">
+            <Crown size={12} /> Co-head
+          </span>
+        )}
         {me?.id === p.id && <span className="you">you</span>}
         {!p.online && <span className="offline">offline</span>}
-        {amHost && me!.id !== p.id && (
+        {amHost && !mine && !p.ownerId && !p.screen && (
+          <button
+            className={`kick${isCoHead ? " on" : ""}`}
+            aria-label={isCoHead ? `Remove ${p.name} as co-head` : `Make ${p.name} a co-head`}
+            title={isCoHead ? `Remove ${p.name} as co-head` : `Make ${p.name} a co-head`}
+            disabled={k.busy}
+            onClick={() => k.run({ type: "coHead", id: p.id, on: !isCoHead })}
+          >
+            <Crown size={16} weight={isCoHead ? "fill" : "regular"} />
+          </button>
+        )}
+        {amHead && !mine && !isHost && (
           <button className="kick" aria-label={`Remove ${p.name}`} title={`Remove ${p.name}`} onClick={() => setConfirming(true)}>
             <X size={16} weight="bold" />
           </button>
@@ -299,6 +322,7 @@ export function Person({ p, view, act }: { p: PublicPlayer; view: RoomView; act:
           <ErrorLine text={k.error} />
         </div>
       )}
+      {!confirming && <ErrorLine text={k.error} />}
     </>
   );
 }
@@ -465,6 +489,64 @@ export function ScreenToggle({ act, on }: { act: Act; on: boolean }) {
         </span>
       </label>
       <ErrorLine text={t.error} />
+    </div>
+  );
+}
+
+const ROLES: [Team, "captain" | "crew"][] = [
+  ["sun", "captain"],
+  ["tide", "captain"],
+  ["sun", "crew"],
+  ["tide", "crew"],
+];
+
+/** Pass-the-device play: this device holds extra roles, each shown as its own player. */
+function MultiRole({ view, act }: { view: RoomView; act: Act }) {
+  const L = useLabels();
+  const me = view.me!;
+  const r = useAct(act);
+  const seats = view.players.filter((p) => p.ownerId === me.id);
+  const [open, setOpen] = useState(seats.length > 0);
+  return (
+    <div className="panel">
+      <label className="check">
+        <input id="multi-role" type="checkbox" checked={open || seats.length > 0} disabled={seats.length > 0} onChange={(e) => setOpen(e.target.checked)} />
+        <span>
+          <DeviceMobile size={16} style={{ verticalAlign: "-2px" }} /> This device plays more than one role
+          <div className="hint-text">
+            For pass-the-device games or testing. Each role you tick joins the team lists, and when it&apos;s that
+            role&apos;s turn the game asks you to hand the device over.
+          </div>
+        </span>
+      </label>
+      {(open || seats.length > 0) && (
+        <div className="roles">
+          {ROLES.map(([team, role]) => {
+            const label = `${L[team]} ${role === "captain" ? "Clue Giver" : "guesser"}`;
+            const own = me.team === team && me.role === role;
+            const seat = seats.find((p) => p.team === team && p.role === role);
+            const taken = role === "captain" && !own && !seat && view.players.some((p) => p.team === team && p.role === "captain");
+            return (
+              <label key={label} className={`check role ${team}`}>
+                <input
+                  type="checkbox"
+                  checked={own || !!seat}
+                  disabled={own || taken || r.busy}
+                  onChange={(e) =>
+                    r.run(e.target.checked ? { type: "addSeat", team, role } : { type: "removeSeat", id: seat!.id })
+                  }
+                />
+                <span>
+                  {label}
+                  {own && <span className="muted"> (you)</span>}
+                  {taken && <span className="muted"> (someone else)</span>}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      )}
+      <ErrorLine text={r.error} />
     </div>
   );
 }
