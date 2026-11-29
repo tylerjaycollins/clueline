@@ -1,7 +1,7 @@
 # Clueline: notes for agents
 
 Personal project (GitHub `tylerjaycollins/clueline`, public). Pushing to `main` deploys to
-https://clue.tylercollins.me automatically. Manual CLI deploys use the personal Vercel team via
+https://code.collinsgames.com automatically (the old clue.tylercollins.me redirects there). Manual CLI deploys use the personal Vercel team via
 `--token "$(cat ~/.config/vercel/personal-token)"`). Node lives at `/opt/homebrew/bin` and isn't on the
 default PATH: `export PATH=/opt/homebrew/bin:$PATH`.
 
@@ -15,6 +15,7 @@ Read `README.md` for the architecture. Read `NEXT_STEPS.md` at the start of a se
 - Rules live in `lib/game.ts` and nowhere else; the UI only renders `RoomView`. Never send the key
   to a non-Clue-Giver: `viewFor()` is the only place that decides that, and `lib/game.test.ts` checks it.
 - Every rules change gets a test in `lib/game.test.ts`. Run `npm test` and `npx tsc --noEmit` before committing.
+- The family board: `lib/family.ts` must stay in step with collinsgames' `lib/session.ts`; `familyResult()` changes get a test.
 - Prove UI changes with a screenshot (phone 390px wide, desktop, and 1920×1080 TV view).
 - UI writing follows Tyler's global rules: plain words, an icon on every button (Phosphor), the
   consequence next to the control, inline confirms (no `confirm()`), errors shown beside the button that caused them.

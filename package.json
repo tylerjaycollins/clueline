@@ -8,7 +8,7 @@
     "start": "next start",
     "test": "vitest run",
     "e2e": "playwright test",
-    "e2e:live": "E2E_URL=https://clue.tylercollins.me playwright test"
+    "e2e:live": "E2E_URL=https://code.collinsgames.com playwright test"
   },
   "dependencies": {
     "@phosphor-icons/react": "2.1.10",

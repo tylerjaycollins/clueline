@@ -11,7 +11,7 @@ npm install
 npm run dev      # http://localhost:3000, rooms kept in memory
 npm test         # game-rule tests (lib/game.test.ts)
 npm run e2e      # real browsers play full games on every device (local production build)
-npm run e2e:live # same, against https://clue.tylercollins.me and the real Redis
+npm run e2e:live # same, against https://code.collinsgames.com and the real Redis
 ```
 
 The end-to-end suite (`e2e/game.spec.ts`) plays as five people at once (host, two joining by code,
@@ -38,3 +38,18 @@ Without Redis env vars, rooms live in memory (fine for one dev server). On Verce
 - The room head is `room.hostId` (first to join); older rooms fall back to the earliest player. `room.coHeads` share its powers except naming co-heads.
 - Undo: before each clue, guess or pass, `applyAction` stores the game (without its log, just the log length) and the win count in `room.undo` (last 10). A new game clears it.
 - Pass-the-device: extra seats are ordinary players with `ownerId` set and the owner's secret, so the rules don't change. `Room.tsx` picks which seat to show and puts up a hand-off screen before switching mid-game.
+
+## The family board (collinsgames.com)
+
+Clueline reports results to the Collins Games hub (repo `tylerjaycollins/collinsgames`).
+
+- A player who joins while signed in to collinsgames.com on that device gets `accountId` on their
+  seat. The hub's `cg_session` cookie sits on `.collinsgames.com`, and `lib/family.ts` checks it with
+  the shared `SESSION_SECRET`; it's a copy of the hub's `lib/session.ts`, so change both together.
+  The lobby shows a trophy next to those players.
+- Each game has an `id`. When a game ends, the action route posts `familyResult(room)` (everyone on the
+  winning team wins, everyone on the other team loses; guests and the TV screen are left out) to
+  `https://collinsgames.com/api/results` after the response (`after()`), using `RESULTS_SECRET`. If a
+  head undoes the winning move, it withdraws that match; winning it again re-reports it under the same id.
+- `RESULTS_SECRET` is set for Production only, so preview deployments and local dev never touch the board.
+- `GET /api/account` tells the home page who's signed in (to fill in the name) and renews the sign-in.

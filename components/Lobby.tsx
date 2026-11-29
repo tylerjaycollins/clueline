@@ -17,6 +17,7 @@ import {
   WarningCircle,
   X,
   XCircle,
+  Trophy,
 } from "@phosphor-icons/react";
 import { useEffect, useState } from "react";
 import type { Action, PackId, PublicPlayer, RoomView, Team } from "@/lib/types";
@@ -278,7 +279,7 @@ export function Person({ p, view, act }: { p: PublicPlayer; view: RoomView; act:
         ) : (
           <User size={18} />
         )}
-        <span className="pname">{p.name}</span>
+        <span className="pname">{p.name}{p.family && <Trophy size={14} weight="fill" className="family-mark" aria-label="On the family board" />}</span>
         {isHost && (
           <span className="tag gold" title="Room head: changes settings and can remove players">
             <Crown size={12} weight="fill" /> Head

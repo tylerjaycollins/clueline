@@ -362,3 +362,9 @@ dialog.sheet::backdrop { background: rgba(5, 7, 18, 0.7); }
 }
 .handoff h2 { margin: 0; font-size: 26px; text-wrap: balance; }
 .handoff p { margin: 0; max-width: 40ch; }
+
+/* ---------- Family board (collinsgames.com) ---------- */
+.family-note { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.family-note a { display: inline-flex; align-items: center; gap: 4px; }
+.family-note svg { color: var(--gold); }
+.family-mark { color: var(--gold); vertical-align: -2px; margin-left: 4px; }

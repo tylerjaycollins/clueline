@@ -112,7 +112,7 @@ export const UNDO_STEPS = 10;
 export function addPlayer(
   room: Room,
   rawName: string,
-  opts: { id: string; secret: string; screen?: boolean; now: number; seen?: Seen },
+  opts: { id: string; secret: string; screen?: boolean; now: number; seen?: Seen; accountId?: number },
 ): Player {
   if (opts.screen) {
     if (room.players.length >= MAX_PLAYERS) throw new GameError("This room is full.");
@@ -137,6 +137,7 @@ export function addPlayer(
     if (isOnline(opts.seen ?? {}, same.id, opts.now)) {
       throw new GameError(`Someone named ${same.name} is already playing. Add a letter or nickname, like "${same.name} C".`);
     }
+    if (opts.accountId) same.accountId = opts.accountId;
     return same;
   }
   if (room.players.length >= MAX_PLAYERS) throw new GameError("This room is full.");
@@ -148,6 +149,7 @@ export function addPlayer(
     role: "crew",
     screen: false,
     joinedAt: opts.now,
+    ...(opts.accountId ? { accountId: opts.accountId } : {}),
   };
   room.players.push(player);
   room.hostId = hostOf(room);
@@ -196,6 +198,7 @@ export function newGame(room: Room, starting: Team, now: number, rng: Rng): Game
     "trap",
   ];
   return {
+    id: `${now.toString(36)}${Math.floor(rng() * 36 ** 4).toString(36)}`,
     words,
     key: shuffle(kinds, rng),
     revealed: Array(25).fill(false),
@@ -586,6 +589,7 @@ export function viewFor(room: Room, me: Player | null, now: number, seen?: Seen)
     // An extra seat is connected when the device that holds it is.
     online: [p.id, p.ownerId].some((id) => !!id && (id === me?.id || id === me?.ownerId || isOnline(seen ?? {}, id, now))),
     ownerId: p.ownerId ?? null,
+    family: !!p.accountId,
   });
   const person = me?.ownerId ?? me?.id;
   let game: GameView | null = null;

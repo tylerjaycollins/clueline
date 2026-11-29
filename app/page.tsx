@@ -1,5 +1,5 @@
 "use client";
-import { ArrowRight, Circle, Plus, Triangle, WarningCircle } from "@phosphor-icons/react";
+import { ArrowRight, Circle, Plus, SignIn, Triangle, Trophy, WarningCircle } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { postJSON, rememberName, saveSession } from "@/components/client";
@@ -14,7 +14,20 @@ export default function Home() {
   const [joinError, setJoinError] = useState("");
   const [createError, setCreateError] = useState("");
 
-  useEffect(() => setName(rememberName()), []);
+  const [family, setFamily] = useState<{ name: string } | null>(null);
+
+  useEffect(() => {
+    setName(rememberName());
+    // Signed in to collinsgames.com on this device? Their wins go on the family board.
+    fetch("/api/account", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (!d.account) return;
+        setFamily(d.account);
+        setName((n) => n || d.account.name);
+      })
+      .catch(() => {});
+  }, []);
 
   function enter(j: Joined) {
     rememberName(name.trim());
@@ -68,6 +81,19 @@ export default function Home() {
             placeholder="What should we call you?"
             autoComplete="nickname"
           />
+          {family ? (
+            <div className="hint-text family-note">
+              <Trophy size={16} weight="fill" /> Signed in as {family.name}. Your wins go on the family board.
+            </div>
+          ) : (
+            <div className="hint-text family-note">
+              Family?{" "}
+              <a href="https://collinsgames.com/sign-in?next=https%3A%2F%2Fcode.collinsgames.com">
+                <SignIn size={14} /> Sign in at Collins Games
+              </a>{" "}
+              so your wins count.
+            </div>
+          )}
         </label>
         <label className="field">
           <span>Room code</span>

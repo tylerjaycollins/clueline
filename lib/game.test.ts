@@ -1,3 +1,5 @@
+import { createHmac } from "node:crypto";
+import { familyResult, readFamilyToken } from "./family";
 import { describe, expect, it } from "vitest";
 import { addPlayer, applyAction, checkHint, createRoom, hostOf, startProblems, viewFor } from "./game";
 import type { Player, Room, Team } from "./types";
@@ -360,5 +362,67 @@ describe("one device, several roles", () => {
     expect(room.players).toHaveLength(5);
     applyAction(room, p.sunCap, { type: "kick", id: p.tideCrew.id }, 0);
     expect(room.players).toHaveLength(3);
+  });
+});
+
+describe("family board", () => {
+  it("joining signed in links the seat to the family account, and taking a seat back keeps it", () => {
+    const room = createRoom("ABCD", 0);
+    const sam = addPlayer(room, "Sam", { id: "a", secret: "a", now: 0, accountId: 4 });
+    const guest = addPlayer(room, "Guest", { id: "b", secret: "b", now: 0 });
+    expect(sam.accountId).toBe(4);
+    expect(guest.accountId).toBeUndefined();
+    expect(addPlayer(room, "sam", { id: "c", secret: "c", now: 60_000, seen: {} }).accountId).toBe(4);
+    const view = viewFor(room, sam, 0);
+    expect(view.players.map((p) => p.family)).toEqual([true, false]);
+  });
+
+  it("every game gets its own id, and a rematch gets a new one", () => {
+    const { room, p } = started();
+    const first = room.game!.id;
+    expect(first).toBeTruthy();
+    applyAction(room, cap(room, p), { type: "hint", word: "zebra", count: 1 }, 2500);
+    applyAction(room, crew(room, p), { type: "guess", index: find(room, "trap") }, 3000);
+    applyAction(room, p.sunCap, { type: "rematch", rotateCaptains: false }, 4000, seeded(3));
+    expect(room.game!.id).toBeTruthy();
+    expect(room.game!.id).not.toBe(first);
+  });
+
+  it("a finished game credits every family player on the winning team and debits the other team", () => {
+    const { room, p } = setup();
+    p.sunCap.accountId = 1;
+    p.sunCrew.accountId = 2;
+    p.tideCap.accountId = 3; // Dan (tide crew) is a guest
+    const screen = addPlayer(room, "", { id: "tv", secret: "tv", now: 0, screen: true });
+    screen.accountId = 9;
+    applyAction(room, p.sunCap, { type: "start" }, 1000, seeded(7));
+    expect(familyResult(room)).toBeNull(); // not over yet
+    applyAction(room, cap(room, p), { type: "hint", word: "zebra", count: 1 }, 2000);
+    const losing = room.game!.turn;
+    applyAction(room, crew(room, p), { type: "guess", index: find(room, "trap") }, 3000);
+    const r = familyResult(room)!;
+    expect(r.matchId).toBe(`clueline-ABCD-${room.game!.id}`);
+    const byId = Object.fromEntries(r.players.map((x) => [x.personId, x.outcome]));
+    const sunOutcome = losing === "sun" ? "loss" : "win";
+    const tideOutcome = losing === "tide" ? "loss" : "win";
+    expect(byId).toEqual({ 1: sunOutcome, 2: sunOutcome, 3: tideOutcome });
+  });
+
+  it("an older game with no id never reaches the board", () => {
+    const { room, p } = started();
+    p.sunCap.accountId = 1;
+    delete room.game!.id;
+    room.game!.phase = "over";
+    room.game!.winner = "sun";
+    expect(familyResult(room)).toBeNull();
+  });
+
+  it("reads only family sign-ins made with the right secret", () => {
+    const body = Buffer.from(JSON.stringify({ p: 3, n: "Cooper", e: 4_000_000_000 })).toString("base64url");
+    const mac = createHmac("sha256", "shh").update(body).digest("base64url");
+    expect(readFamilyToken(`${body}.${mac}`, "shh")).toEqual({ id: 3, name: "Cooper" });
+    expect(readFamilyToken(`${body}.${mac}`, "nope")).toBeNull();
+    const expired = Buffer.from(JSON.stringify({ p: 3, n: "Cooper", e: 1 })).toString("base64url");
+    expect(readFamilyToken(`${expired}.${createHmac("sha256", "shh").update(expired).digest("base64url")}`, "shh")).toBeNull();
   });
 });

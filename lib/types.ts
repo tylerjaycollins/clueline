@@ -24,6 +24,8 @@ export interface Player {
   joinedAt: number;
   /** An extra seat on someone else's device (pass-the-device play). Shares that player's secret. */
   ownerId?: string;
+  /** Their collinsgames.com family account, when they joined signed in. Their wins go on the family board. */
+  accountId?: number;
 }
 
 export interface Settings {
@@ -49,6 +51,8 @@ export interface LogEntry {
 }
 
 export interface Game {
+  /** Unique per game (a rematch gets a new one); the family board's match id. Older rooms lack it. */
+  id?: string;
   words: string[];
   key: CardKind[];
   revealed: boolean[];
@@ -124,6 +128,8 @@ export interface PublicPlayer {
   online: boolean;
   /** Set when this is an extra seat on another player's device. */
   ownerId: string | null;
+  /** Signed in to a family account, so their result goes on the family board. */
+  family: boolean;
 }
 
 export interface CardView {
