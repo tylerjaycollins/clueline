@@ -64,7 +64,7 @@ export default function Home() {
       <div className="hero">
         <h1 className="brand">
           <Circle weight="fill" style={{ color: "#e5484d" }} size={36} />
-          Clueline
+          Codeword
           <Triangle weight="fill" style={{ color: "#3b74f0" }} size={36} />
         </h1>
         <p>One-word clues. Two teams. Don&apos;t touch the trap.</p>

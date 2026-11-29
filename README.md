@@ -1,4 +1,6 @@
-# Clueline
+# Codeword
+
+Formerly Clueline (renamed 2026-11-28). The repo, Vercel project, game slug `clueline` and the Redis/localStorage keys keep the old name on purpose, so open rooms, saved seats and past results on the family board keep working.
 
 A party word game for two teams (Red and Blue, or Sun and Tide), played on phones with a 4-letter room code, Jackbox-style.
 Each team's Clue Giver gives one-word clues; the crew guesses which words on a 5×5 board belong to their team.
@@ -41,7 +43,7 @@ Without Redis env vars, rooms live in memory (fine for one dev server). On Verce
 
 ## The family board (collinsgames.com)
 
-Clueline reports results to the Collins Games hub (repo `tylerjaycollins/collinsgames`).
+Codeword reports results to the Collins Games hub (repo `tylerjaycollins/collinsgames`).
 
 - A player who joins while signed in to collinsgames.com on that device gets `accountId` on their
   seat. The hub's `cg_session` cookie sits on `.collinsgames.com`, and `lib/family.ts` checks it with

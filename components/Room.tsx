@@ -252,7 +252,7 @@ function TopBar({ view, onSettings }: { view: RoomView; onSettings?: () => void 
   if (view.me?.screen) {
     return (
       <div className="topbar">
-        <span className="brand" style={{ fontSize: 26 }}>Clueline</span>
+        <span className="brand" style={{ fontSize: 26 }}>Codeword</span>
         <div className="tv-invite">
           Join at <span style={{ color: "var(--text)" }}>{host}</span> with code <strong>{view.code}</strong>
         </div>
@@ -263,7 +263,7 @@ function TopBar({ view, onSettings }: { view: RoomView; onSettings?: () => void 
   return (
     <div className="topbar">
       <Link href="/" className="brand" style={{ fontSize: 24, color: "var(--text)", textDecoration: "none" }}>
-        Clueline
+        Codeword
       </Link>
       <div className="roomcode">
         <span className="muted">Room</span>

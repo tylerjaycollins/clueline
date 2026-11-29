@@ -5,7 +5,7 @@ import "./globals.css";
 const outfit = Outfit({ subsets: ["latin"], variable: "--font-outfit", weight: ["400", "600", "700", "800"] });
 
 export const metadata: Metadata = {
-  title: "Clueline",
+  title: "Codeword",
   description: "A party word game for two teams. Join with a 4-letter room code.",
 };
 

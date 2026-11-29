@@ -1,4 +1,4 @@
-# Clueline: notes for agents
+# Codeword (repo and Vercel project still named clueline): notes for agents
 
 Personal project (GitHub `tylerjaycollins/clueline`, public). Pushing to `main` deploys to
 https://code.collinsgames.com automatically (the old clue.tylercollins.me redirects there). Manual CLI deploys use the personal Vercel team via
