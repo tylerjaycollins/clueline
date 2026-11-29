@@ -1,5 +1,5 @@
 "use client";
-import { ArrowRight, Circle, Plus, SignIn, Triangle, Trophy, WarningCircle } from "@phosphor-icons/react";
+import { ArrowLeft, ArrowRight, Circle, Plus, SignIn, Triangle, Trophy, WarningCircle } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { postJSON, rememberName, saveSession } from "@/components/client";
@@ -61,6 +61,9 @@ export default function Home() {
 
   return (
     <main className="narrow">
+      <a className="home-link" href="https://collinsgames.com">
+        <ArrowLeft size={16} weight="bold" /> All Collins Games
+      </a>
       <div className="hero">
         <h1 className="brand">
           <Circle weight="fill" style={{ color: "#e5484d" }} size={36} />

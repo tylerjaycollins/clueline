@@ -368,3 +368,7 @@ dialog.sheet::backdrop { background: rgba(5, 7, 18, 0.7); }
 .family-note a { display: inline-flex; align-items: center; gap: 4px; }
 .family-note svg { color: var(--gold); }
 .family-mark { color: var(--gold); vertical-align: -2px; margin-left: 4px; }
+
+/* Back to the Collins Games hub, top-left of the start page */
+.home-link { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); text-decoration: none; font-weight: 600; font-size: 15px; padding: 6px 10px; margin-left: -10px; border-radius: 8px; }
+.home-link:hover { color: var(--text); background: var(--bg-2); }
